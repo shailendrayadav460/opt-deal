@@ -117,7 +117,7 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                 </div>
 
                 {/* Modal Footer */}
-                <div className="border-t border-gray-200 p-3 sm:p-4 flex flex-col sm:flex-row gap-2">
+                {/* <div className="border-t border-gray-200 p-3 sm:p-4 flex flex-col sm:flex-row gap-2">
                     <button
                         onClick={() => {
                             const phone = getFieldValue(selectedVendor, 'Potential_Buyer_1_Contact_Detail', 'contactDetails', 'contact_details', 'contact');
@@ -146,7 +146,7 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                         <Mail className="w-4 h-4" />
                         Send Email
                     </button>
-                </div>
+                </div> */}
             </div>
         </div>
     );
