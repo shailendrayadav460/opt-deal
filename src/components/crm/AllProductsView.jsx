@@ -15,8 +15,6 @@ import { VendorCRMDetailsModal } from "../shared/VendorCRMDetailsModal.jsx";
 import CsvUploadModal from "../csvUpload/CsvUploadModal.jsx";
 
 // =========================================================================
-// --- 💡 मॉड्यूल-लेवल डेटा कैश (Data Cache at Module Level) 💡 ---
-// यह डेटा कंपोनेंट के अनमाउंट होने पर भी मेमोरी में बना रहेगा।
 let vendorsCache = [];
 let isDataInitiallyLoaded = false;
 // =========================================================================
@@ -291,14 +289,13 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
     return () => clearTimeout(delayDebounceFn);
   }, [searchTerm, statusFilter, filterAndChunkData, isVisible]);
 
-  // --- FIX: Updated Scroll Listener Logic ---
+  // --- Scroll Listener Logic ---
   useEffect(() => {
     const scrollContainer = tableContainerRef.current;
     if (!scrollContainer || !isVisible) return;
 
     const handleScroll = () => {
       const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
-      // Buffer of 50px to trigger before reaching absolute bottom
       if (scrollHeight - scrollTop <= clientHeight + 50) {
         loadMoreData();
       }
@@ -310,13 +307,13 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
         scrollContainer.removeEventListener("scroll", handleScroll);
       }
     };
-  }, [loadMoreData, isVisible, currentChunk]); // Added currentChunk dependency for height changes
+  }, [loadMoreData, isVisible, currentChunk]);
 
   // --- Render ---
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Header / Search / Upload Area Area */}
+      {/* Header / Search / Upload Area */}
       <div className="bg-white border-b border-gray-200 shadow-sm p-3 sm:p-4 md:p-6 flex-shrink-0">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="relative flex-1">
@@ -347,16 +344,6 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
               />
               <span>Refresh DB</span>
             </button>
-            {/* <label className="bg-indigo-600 text-white px-3 py-2 rounded-lg hover:bg-indigo-700 cursor-pointer flex items-center justify-center gap-2 text-xs sm:text-sm shadow-md transition-all font-bold">
-              <Upload className="w-4 h-4" />
-              <span>Upload CSV</span>
-              <input
-                type="file"
-                accept=".csv"
-                onChange={handleCSVUpload}
-                className="hidden"
-              />
-            </label> */}
 
             {showUploadModal && (
               <CsvUploadModal
@@ -457,40 +444,56 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
 
         {currentChunk.length > 0 && (
           <div className="bg-white rounded-xl shadow-lg flex flex-col h-full overflow-hidden">
-            {/* Table Container with Fixed Scroll Logic */}
+            {/* Table Container with Hidden Scrollbar */}
             <div
               ref={tableContainerRef}
               className="overflow-y-auto flex-1 relative"
+              style={{
+                scrollbarWidth: 'none',
+                msOverflowStyle: 'none'
+              }}
             >
-              <div className="overflow-x-auto">
-                <table className="w-full table-auto">
+              <style>{`
+                div[ref]::-webkit-scrollbar {
+                  display: none !important;
+                  width: 0 !important;
+                  height: 0 !important;
+                }
+              `}</style>
+              <div className="overflow-x-auto" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+                <style>{`
+                  .overflow-x-auto::-webkit-scrollbar {
+                    display: none !important;
+                  }
+                `}</style>
+                <table className="w-full table-fixed">
                   <thead className="bg-indigo-600 sticky top-0 z-10">
                     <tr>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[25%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '28%' }}>
                         Item Description
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[12%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '10%' }}>
                         Buyer 1
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[5%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '5%' }}>
                         Qty
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[5%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '5%' }}>
                         UQC
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[8%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '7%' }}>
                         Unit Price
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[12%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '11%' }}>
                         Buyer 2
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[10%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '11%' }}>
                         Contact
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[10%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '12%' }}>
                         Email
                       </th>
-                      <th className="px-2 py-2 text-left text-xs font-bold text-white uppercase tracking-wider w-[8%]">
+                      <th className="px-2 py-2 text-left text-[10px] font-bold text-white uppercase tracking-wider" style={{ width: '11%' }}>
                         Actions
                       </th>
                     </tr>
@@ -517,13 +520,21 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                       );
                       const contactDetail = getFieldValue(
                         vendor,
+                        "Potential_Buyer_1_Contact_Details",
                         "Potential_Buyer_1_Contact_Detail",
-                        "potentialBuyer1ContactDetail"
+                        "potentialBuyer1ContactDetails",
+                        "potentialBuyer1ContactDetail",
+                        "contactDetails",
+                        "contact_details",
+                        "contact"
                       );
                       const emailDetail = getFieldValue(
                         vendor,
                         "Potential_Buyer_1_Email",
-                        "potentialBuyer1Email"
+                        "potentialBuyer1Email",
+                        "emailId",
+                        "email_id",
+                        "email"
                       );
                       const buyer1 = getFieldValue(
                         vendor,
@@ -544,13 +555,13 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                           className="hover:bg-indigo-50 transition-colors"
                         >
                           <td
-                            className="px-2 py-2 text-[11px] text-gray-900 max-w-[200px] cursor-pointer"
+                            className="px-2 py-2 text-[10px] text-gray-900 cursor-pointer overflow-hidden"
                             onClick={() => toggleCellExpand(descriptionKey)}
                           >
                             <span
                               className={
                                 isDescExpanded
-                                  ? "whitespace-normal"
+                                  ? "whitespace-normal break-words"
                                   : "truncate block"
                               }
                             >
@@ -558,7 +569,7 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                             </span>
                           </td>
                           <td
-                            className={`px-2 py-2 text-[11px] text-gray-700 max-w-[150px] cursor-pointer ${
+                            className={`px-2 py-2 text-[10px] text-gray-700 cursor-pointer overflow-hidden ${
                               isBuyer1Expanded
                                 ? "whitespace-normal"
                                 : "truncate"
@@ -567,17 +578,17 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                           >
                             {buyer1}
                           </td>
-                          <td className="px-2 py-2 text-[11px] text-gray-700">
+                          <td className="px-2 py-2 text-[10px] text-gray-700">
                             {getFieldValue(vendor, "Quantity")}
                           </td>
-                          <td className="px-2 py-2 text-[11px] text-gray-700">
+                          <td className="px-2 py-2 text-[10px] text-gray-700">
                             {getFieldValue(vendor, "UQC")}
                           </td>
-                          <td className="px-2 py-2 text-[11px] text-indigo-600 font-bold">
+                          <td className="px-2 py-2 text-[10px] text-indigo-600 font-bold">
                             {getFieldValue(vendor, "Unit_Price")}
                           </td>
                           <td
-                            className={`px-2 py-2 text-[11px] text-gray-700 max-w-[150px] cursor-pointer ${
+                            className={`px-2 py-2 text-[10px] text-gray-700 cursor-pointer overflow-hidden ${
                               isBuyer2Expanded
                                 ? "whitespace-normal"
                                 : "truncate"
@@ -587,37 +598,37 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                             {buyer2}
                           </td>
                           <td
-                            className="px-2 py-2 text-[10px] cursor-pointer"
+                            className="px-1 py-2 text-[9px] cursor-pointer"
                             onClick={() => toggleCellExpand(contactKey)}
                           >
                             <div
                               className={`flex items-center gap-1 text-green-600 ${
                                 isContactExpanded
                                   ? ""
-                                  : "truncate max-w-[100px]"
+                                  : "truncate"
                               }`}
                             >
                               <Phone className="w-3 h-3 flex-shrink-0" />
-                              <span className="text-xs">{contactDetail}</span>
+                              <span className="text-[10px]">{contactDetail}</span>
                             </div>
                           </td>
                           <td
-                            className="px-2 py-2 text-[10px] cursor-pointer"
+                            className="px-1 py-2 text-[9px] cursor-pointer"
                             onClick={() => toggleCellExpand(emailKey)}
                           >
                             <div
                               className={`flex items-center gap-1 text-gray-600 ${
-                                isEmailExpanded ? "" : "truncate max-w-[100px]"
+                                isEmailExpanded ? "" : "truncate"
                               }`}
                             >
                               <Mail className="w-3 h-3 flex-shrink-0" />
-                              <span className="text-xs">{emailDetail}</span>
+                              <span className="text-[10px]">{emailDetail}</span>
                             </div>
                           </td>
-                          <td className="px-2 py-2 text-[11px]">
+                          <td className="px-2 py-2 text-[10px]">
                             <button
                               onClick={() => openDetailsModal(vendor)}
-                              className="bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs hover:bg-indigo-700 transition-colors font-bold"
+                              className="bg-indigo-600 text-white px-2 py-1.5 rounded-lg text-[10px] hover:bg-indigo-700 transition-colors font-bold whitespace-nowrap"
                             >
                               Details
                             </button>
@@ -646,10 +657,12 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
           </div>
         )}
       </div>
-      <VendorCRMDetailsModal
-        selectedVendor={selectedVendor}
-        onClose={closeDetailsModal}
-      />
+      {showDetailsModal && (
+        <VendorCRMDetailsModal
+          selectedVendor={selectedVendor}
+          onClose={closeDetailsModal}
+        />
+      )}
     </div>
   );
 };

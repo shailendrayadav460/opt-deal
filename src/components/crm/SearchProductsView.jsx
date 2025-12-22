@@ -4,10 +4,9 @@ import API_CONFIG, { getFieldValue } from '../../utils/config.jsx';
 import { VendorCRMDetailsModal } from '../shared/VendorCRMDetailsModal.jsx'; 
 
 // CONFIGURATION 
-const SEARCH_API_URL = `${API_CONFIG.VENDOR_API_BASE_URL}${API_CONFIG.VENDOR_SEARCH_ENDPOINT}`;
-const INITIAL_LIMIT = API_CONFIG.ITEMS_PER_PAGE; 
-const LOAD_STEP = API_CONFIG.ITEMS_PER_PAGE; 
-
+const SEARCH_API_URL = 'https://opt2dealapi.opt2deal.com/api/matching/search';
+const INITIAL_LIMIT = 50; 
+const LOAD_STEP = 50; 
 
 // Core Component: SearchProductsView
 const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
@@ -28,7 +27,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
 
     const getSearchTerms = useMemo(() => {
         if (!searchTerm.trim()) return [];
-        return searchTerm.split(/,\s*|\n/).map(term => term.trim()).filter(term => term.length >= 3);
+        return searchTerm.split(/,\s*|\n/).map(term => term.trim()).filter(term => term.length >= 2);
     }, [searchTerm]);
 
     const groupedResults = useMemo(() => {
@@ -56,20 +55,22 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
     const performSearch = useCallback(async () => {
         const terms = getSearchTerms;
         if (terms.length === 0) {
-            setError('Please enter at least one product search term (3+ characters) separated by commas.');
+            setError('Please enter at least one product search term (2+ characters) separated by commas.');
             setRawSearchResults([]);
             setTotalProductsCount(0);
             return;
         }
 
-        setLoading(true); setError(''); setRawSearchResults([]); 
+        setLoading(true); 
+        setError(''); 
+        setRawSearchResults([]); 
         setSelectedProductTerm(null); 
         
         let errorOccurred = false;
         let cumulativeResults = [];
         
         // Asynchronously process each search term sequentially for progressive display
-        const searchPromises = terms.map(term => async () => {
+        for (const term of terms) {
             const apiUrl = `${SEARCH_API_URL}?itemDescription=${encodeURIComponent(term)}`;
 
             try {
@@ -86,10 +87,20 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                 }
                 
                 const data = await response.json();
-                let results = data?.matches || data?.data || data; 
-                if (!Array.isArray(results)) results = [];
+                
+                // NEW API STRUCTURE: data.results is an array with objects containing searchTerm and matches
+                let matches = [];
+                if (data.results && Array.isArray(data.results)) {
+                    // Get matches from first result (since we're searching one term at a time)
+                    const resultObj = data.results.find(r => r.searchTerm === term) || data.results[0];
+                    matches = resultObj?.matches || [];
+                } else if (data.matches && Array.isArray(data.matches)) {
+                    matches = data.matches;
+                } else if (Array.isArray(data)) {
+                    matches = data;
+                }
 
-                const taggedResults = results.map(item => ({ 
+                const taggedResults = matches.map(item => ({ 
                     ...item, 
                     sourceSearchTerm: term 
                 }));
@@ -105,11 +116,6 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                 ); 
                 errorOccurred = true;
             }
-        }); 
-
-        // Execute the search promises sequentially (using 'await' in the loop)
-        for (const searchFunc of searchPromises) {
-            await searchFunc();
         }
 
         // Final cleanup
@@ -125,7 +131,6 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
         
     }, [getSearchTerms, setTotalProductsCount]);
 
-
     // NEW: Key Down Handler 
     const handleKeyDown = (event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
@@ -135,13 +140,13 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
             }
         }
     };
+
     // DATA PERSISTENCE
     useEffect(() => { 
         setTotalProductsCount(rawSearchResults.length);
     }, [rawSearchResults.length, setTotalProductsCount]);
 
     // CSV EXPORT LOGIC
-
     const csvEscape = (value) => {
         if (value === null || value === undefined) return '';
         let str = String(value).trim();
@@ -154,30 +159,23 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
     const generateCsvContent = useCallback((results) => {
         const headers = [
             'Source Search Term', 'Item Description', 'Potential Buyer 1', 'Quantity', 'UQC', 
-            'Unit Price', 'Potential Buyer 2', 'Buyer 1 Contact', 'Buyer 1 Email'
-        ];
-        const keysMap = [
-            'sourceSearchTerm', 
-            ['Item_Description', 'itemDescription', 'item_description', 'Item Description'],
-            ['Potential_Buyer_1', 'potentialBuyer1', 'potential_buyer_1', 'Buyer 1'],
-            ['Quantity', 'quantity', 'Qty'],
-            ['UQC', 'uqc', 'unit_of_quantity', 'UQC'],
-            ['Unit_Price', 'unitPrice', 'price', 'Unit Price'],
-            ['Potential_Buyer_2', 'potentialBuyer2', 'potential_buyer_2', 'Buyer 2'],
-            ['Potential_Buyer_1_Contact_Detail', 'potentialBuyer1ContactDetail', 'Contact_Detail', 'contact', 'CONTACT'],
-            ['Potential_Buyer_1_Email', 'potentialBuyer1Email', 'email_address', 'email', 'EMAIL'],
+            'Unit Price', 'Potential Buyer 2', 'Contact Detail', 'Email'
         ];
 
         let csvContent = headers.map(csvEscape).join(',') + '\n';
         
         results.forEach(item => { 
-            const row = keysMap.map(possibleKeys => {
-                if (possibleKeys === 'sourceSearchTerm') return csvEscape(item.sourceSearchTerm || 'N/A');
-                
-                const keys = Array.isArray(possibleKeys) ? possibleKeys : [possibleKeys];
-                const value = getFieldValue(item, ...keys);
-                return csvEscape(value || 'N/A');
-            }).join(',');
+            const row = [
+                csvEscape(item.sourceSearchTerm || 'N/A'),
+                csvEscape(item.itemDescription || 'N/A'),
+                csvEscape(item.potentialBuyer1 || 'N/A'),
+                csvEscape(item.quantity || 'N/A'),
+                csvEscape(item.uqc || 'N/A'),
+                csvEscape(item.unitPrice || 'N/A'),
+                csvEscape(item.potentialBuyer2 || 'N/A'),
+                csvEscape(item.contactDetail || 'N/A'),
+                csvEscape(item.email || 'N/A')
+            ].join(',');
             csvContent += row + '\n';
         });
         return csvContent;
@@ -225,7 +223,6 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
     };
     
     // INFINITE SCROLL & MODAL LOGIC 
-    
     const displayedDetailResults = useMemo(() => {
         return currentViewResults.slice(0, displayLimit);
     }, [currentViewResults, displayLimit]);
@@ -254,9 +251,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
     const openDetailsModal = (vendor) => { setSelectedVendor(vendor); setShowDetailsModal(true); };
     const closeDetailsModal = () => { setShowDetailsModal(false); setSelectedVendor(null); };
 
-
     // RENDER FUNCTIONS 
-    
     const renderSummaryView = () => (
         <div className="bg-white rounded-xl shadow-lg overflow-hidden mt-4">
             <div className="p-4 bg-gray-50 border-b">
@@ -307,6 +302,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
             )}
         </div>
     );
+
     const renderDetailView = () => (
         <div className="bg-white rounded-xl shadow-lg overflow-hidden mt-4">
             <div className="p-4 bg-purple-50 border-b flex justify-between items-center">
@@ -323,68 +319,79 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
 
             <div className="p-4">
                 <p className="text-gray-600 text-sm mb-3 font-medium">
-                    Showing **{displayedDetailResults.length}** of **{currentViewResults.length}** vendors.
+                    Showing <strong>{displayedDetailResults.length}</strong> of <strong>{currentViewResults.length}</strong> vendors.
                 </p>
 
                 <div className="block overflow-x-auto"> 
-                    <table className="w-full table-auto min-w-[1200px]"> 
+                    <table className="w-full table-fixed"> 
                         <thead className="bg-indigo-600 sticky top-0">
                             <tr>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">Source Term</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[15%]">Item Description</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">Buyer 1</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[5%]">Qty</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[5%]">UQC</th> 
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[8%]">Unit Price</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">Buyer 2</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">Contact (B1)</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">Email (B1)</th>
-                                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[7%]">Details</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[18%]">Item Description</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[13%]">Buyer 1</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[6%]">Qty</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[5%]">UQC</th> 
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[8%]">Unit Price</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[13%]">Buyer 2</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[11%]">Contact</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[14%]">Email</th>
+                                <th className="px-2 py-2 text-left text-[10px] font-medium text-white uppercase tracking-wider w-[12%]">Details</th>
                             </tr>
                         </thead>
                         <tbody className="bg-white divide-y divide-gray-200">
-                            {displayedDetailResults.map((vendor, index) => {
-                                const contactDetail = getFieldValue(vendor, 'Potential_Buyer_1_Contact_Detail', 'potentialBuyer1ContactDetail');
-                                const emailDetail = getFieldValue(vendor, 'Potential_Buyer_1_Email', 'potentialBuyer1Email'); 
-                                
-                                return (
-                                <tr key={index} className="hover:bg-purple-50 transition-colors">
-                                    <td className="px-2 py-2 text-[11px] text-gray-500 max-w-[150px] truncate">{vendor.sourceSearchTerm || 'N/A'}</td>
-                                    
-                                    <td className="px-2 py-2 text-[11px] text-gray-900 font-medium max-w-[200px] truncate">{getFieldValue(vendor, 'Item_Description', 'itemDescription', 'item_description')}</td>
-                                    <td className="px-2 py-2 text-[11px] text-gray-700 max-w-[150px] truncate">{getFieldValue(vendor, 'Potential_Buyer_1', 'potentialBuyer1', 'potential_buyer_1')}</td>
-                                    <td className="px-2 py-2 text-[11px] text-gray-700 font-semibold">{getFieldValue(vendor, 'Quantity', 'quantity', 'Qty') || 'N/A'}</td>
-                                    
-                                    <td className="px-2 py-2 text-[11px] text-green-600 font-bold">{getFieldValue(vendor, 'UQC', 'uqc', 'unit_of_quantity') || 'N/A'}</td>
-                                    
-                                    <td className="px-2 py-2 text-[11px] text-purple-600 font-bold">{getFieldValue(vendor, 'Unit_Price', 'unitPrice', 'price') || 'N/A'}</td>
-                                    
-                                    <td className="px-2 py-2 text-[11px] text-gray-700 max-w-[150px] truncate">{getFieldValue(vendor, 'Potential_Buyer_2', 'potentialBuyer2', 'potential_buyer_2') || 'N/A'}</td>
-
-                                    <td className="px-2 py-2 text-[10px]">
-                                         <div className="flex items-center gap-1 text-green-600 truncate max-w-[100px]">
+                            {displayedDetailResults.map((vendor, index) => (
+                                <tr key={vendor.id || index} className="hover:bg-purple-50 transition-colors">
+                                    <td className="px-2 py-2 text-[10px] text-gray-900 font-medium truncate" title={vendor.itemDescription}>
+                                        {vendor.itemDescription || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[10px] text-gray-700 truncate" title={vendor.potentialBuyer1}>
+                                        {vendor.potentialBuyer1 || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[10px] text-gray-700 font-semibold">
+                                        {vendor.quantity || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[10px] text-green-600 font-bold">
+                                        {vendor.uqc || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[10px] text-purple-600 font-bold">
+                                        ₹{vendor.unitPrice || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[10px] text-gray-700 truncate" title={vendor.potentialBuyer2}>
+                                        {vendor.potentialBuyer2 || 'N/A'}
+                                    </td>
+                                    <td className="px-2 py-2 text-[9px]">
+                                         <div className="flex items-center gap-1 text-green-600 truncate">
                                              <Phone className="w-3 h-3 flex-shrink-0" />
-                                             <span className="text-xs">{ contactDetail || 'N/A'} </span>
+                                             <span>{vendor.contactDetail && vendor.contactDetail !== 'Null' ? vendor.contactDetail : 'N/A'}</span>
+                                         </div>
+                                    </td>
+                                    <td className="px-2 py-2 text-[9px]">
+                                         <div className="flex items-center gap-1 text-gray-600 truncate">
+                                             <Mail className="w-3 h-3 flex-shrink-0" />
+                                             <span>{vendor.email && vendor.email !== 'Null\r' && vendor.email !== 'Null' ? vendor.email : 'N/A'}</span>
                                          </div>
                                     </td>
                                     <td className="px-2 py-2 text-[10px]">
-                                         <div className="flex items-center gap-1 text-gray-600 truncate max-w-[100px]">
-                                             <Mail className="w-3 h-3 flex-shrink-0" />
-                                             <span className="text-xs">{ emailDetail || 'N/A'}</span>
-                                         </div>
+                                        <button 
+                                            onClick={() => openDetailsModal(vendor)} 
+                                            className="bg-purple-600 text-white px-3 py-1 rounded-lg text-[10px] hover:bg-purple-700 transition-colors w-full"
+                                        >
+                                            Details
+                                        </button>
                                     </td>
-                                    <td className="px-2 py-2 text-[11px]"><button onClick={() => openDetailsModal(vendor)} className="bg-purple-600 text-white px-3 py-1.5 rounded-lg text-xs hover:bg-purple-700 transition-colors">Details</button></td>
                                 </tr>
-                                );
-                            })}
+                            ))}
                         </tbody>
                     </table>
                 </div>
                 
                 {displayedDetailResults.length < currentViewResults.length && (
                      <div className="p-4 text-center border-t border-gray-200">
-                          <button onClick={loadMore} className="bg-purple-100 text-purple-600 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-purple-200 transition-colors flex items-center justify-center mx-auto">
-                              Load More ({Math.min(LOAD_STEP, currentViewResults.length - displayedDetailResults.length)}) <ChevronDown className="w-4 h-4 ml-2" />
+                          <button 
+                              onClick={loadMore} 
+                              className="bg-purple-100 text-purple-600 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-purple-200 transition-colors flex items-center justify-center mx-auto"
+                          >
+                              Load More ({Math.min(LOAD_STEP, currentViewResults.length - displayedDetailResults.length)}) 
+                              <ChevronDown className="w-4 h-4 ml-2" />
                           </button>
                      </div>
                 )}
@@ -409,7 +416,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                     
                     <div className="relative flex-1 flex border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-purple-500"> 
                         <textarea 
-                            placeholder="Enter product names separated by comma or new line (e.g., dvr part, small frame, item code 123)" 
+                            placeholder="Enter product names separated by comma or new line (e.g., memory, cable, switch)" 
                             value={searchTerm} 
                             onChange={(e) => setSearchTerm(e.target.value)} 
                             onKeyDown={handleKeyDown} 
@@ -441,7 +448,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                 {(rawSearchResults.length > 0 || loading) && (
                     <div className="flex items-center gap-6 border-t pt-3">
                         <div className="text-gray-600 text-sm font-medium flex items-center gap-1">
-                             <div className="font-semibold">Total API Results:</div> 
+                             <div className="font-semibold">Total Vendors:</div> 
                              <span className="font-bold text-lg text-gray-900">{rawSearchResults.length}</span>
                         </div>
                         <div className="text-gray-600 text-sm font-medium flex items-center gap-1">
@@ -454,13 +461,18 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
             
             <div className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 pt-3" ref={listRef}> 
                 
-                {error && (<div className="bg-red-50 border-l-4 border-red-500 text-red-700 px-3 py-2 rounded-lg mb-3 text-xs sm:text-sm shadow-md"><p className="font-semibold">Error:</p><p>{error}</p></div>)}
+                {error && (
+                    <div className="bg-red-50 border-l-4 border-red-500 text-red-700 px-3 py-2 rounded-lg mb-3 text-xs sm:text-sm shadow-md">
+                        <p className="font-semibold">Error:</p>
+                        <p>{error}</p>
+                    </div>
+                )}
                 
                 {loading && (
                     <div className="text-center py-6 bg-white rounded-xl shadow-md">
                         <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-purple-600"></div>
                         <p className="mt-2 text-gray-600 text-xs sm:text-sm font-medium">
-                            Searching API for {getSearchTerms.length} products... 
+                            Searching for {getSearchTerms.length} products... 
                             <span className="font-bold block text-purple-700">Results will appear dynamically.</span>
                         </p>
                     </div>
@@ -469,7 +481,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                 {!loading && rawSearchResults.length === 0 && !error && (
                     <div className="text-center py-16 bg-white rounded-xl shadow-md">
                         <Search className="w-20 h-20 text-purple-200 mx-auto mb-4" />
-                        <h3 className="text-xl font-bold text-gray-400 mb-2">Perform an API Search</h3>
+                        <h3 className="text-xl font-bold text-gray-400 mb-2">Search for Vendors</h3>
                         <p className="text-gray-500">Enter comma-separated product names above and click search to view results.</p>
                     </div>
                 )}
@@ -479,6 +491,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                     selectedProductTerm ? renderDetailView() : renderSummaryView()
                 )}
             </div>
+            
             <VendorCRMDetailsModal selectedVendor={selectedVendor} onClose={closeDetailsModal} />
         </div>
     );
