@@ -1,5 +1,8 @@
-// API Base Configuration
-const VENDOR_API_BASE_URL = "https://opt2dealapi.opt2deal.com";
+import { base_url } from './api'
+
+
+// const VENDOR_API_BASE_URL = "https://opt2dealapi.opt2deal.com";
+const VENDOR_API_BASE_URL = `${base_url}`;
 
 const API_CONFIG = {
   VENDOR_API_BASE_URL: VENDOR_API_BASE_URL, // Base URLs
