@@ -22,46 +22,85 @@ export const MatchingSheet = () => {
     matchData: null,
   });
   const [selectedVendors, setSelectedVendors] = useState({});
-  const [vendorResponses, setVendorResponses] = useState([]);
+  // const [vendorResponses, setVendorResponses] = useState([]);
   const [vendorDataMap, setVendorDataMap] = useState({});
   const [loadingVendors, setLoadingVendors] = useState({});
+  const [vendorResponses, setVendorResponses] = useState({});
+  // console.log("🔄 MatchingSheet Rendered", vendorResponses);
 
 
 
 
-  const fetchVendorResponses = useCallback(async () => {
-    try {
-      const response = await fetch(API_CONFIG.RFQ_API_URL, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "ngrok-skip-browser-warning": "true",
-        },
-      });
-
-      if (!response.ok) {
-        console.warn("⚠️ RFQ API returned non-OK status:", response.status);
-        setVendorResponses([]);
-        return;
-      }
-
-      const contentType = response.headers.get("content-type");
-      if (!contentType || !contentType.includes("application/json")) {
-        console.warn("⚠️ RFQ API did not return JSON, skipping vendor responses");
-        setVendorResponses([]);
-        return;
-      }
-
-      const result = await response.json();
-      const responsesData = result?.data || [];
+  // const fetchVendorResponses = useCallback(async () => {
+  //   try {
+  //     const response = await fetch(API_CONFIG.RFQ_API_URL, {
+  //       method: "GET",
+  //       headers: {
+  //         "Content-Type": "application/json",
+  //         "ngrok-skip-browser-warning": "true",
+  //       },
+  //     });
       
-      console.log("✅ Fetched Vendor Responses:", responsesData);
-      setVendorResponses(responsesData);
-    } catch (err) {
-      console.warn("⚠️ Could not fetch vendor responses:", err.message);
-      setVendorResponses([]);
+
+  //     if (!response.ok) {
+  //       console.warn("⚠️ RFQ API returned non-OK status:", response.status);
+  //       setVendorResponses([]);
+  //       return;
+  //     }
+
+  //     const contentType = response.headers.get("content-type");
+  //     if (!contentType || !contentType.includes("application/json")) {
+  //       console.warn("⚠️ RFQ API did not return JSON, skipping vendor responses");
+  //       setVendorResponses([]);
+  //       return;
+  //     }
+
+  //     const result = await response.json();
+  //     const responsesData = result?.data || [];
+      
+  //     console.log("✅ Fetched Vendor Responses:", responsesData);
+  //     setVendorResponses(responsesData);
+  //   } catch (err) {
+  //     console.warn("⚠️ Could not fetch vendor responses:", err.message);
+  //     setVendorResponses([]);
+  //   }
+  // }, []);
+
+  const fetchVendorResponses = useCallback(async (matchId) => {
+  if (!matchId) {
+    console.warn("⚠️ fetchVendorResponses called without matchId");
+    return;
+  }
+
+  try {
+    const response = await axios.get(
+      `${base_url}/api/rfq/by-match/${matchId}`
+    );
+    // console.log("✅ RFQ API Response:", response);
+
+    if (response?.data?.success) {
+      setVendorResponses(prev => ({
+        ...prev,
+        [matchId]: response.data.data || [],
+      }));
+    } else {
+      setVendorResponses(prev => ({
+        ...prev,
+        [matchId]: [],
+      }));
     }
-  }, []);
+  } catch (error) {
+    console.error(
+      `❌ Failed to fetch RFQ responses for Match ${matchId}:`,
+      error.message
+    );
+
+    setVendorResponses(prev => ({
+      ...prev,
+      [matchId]: [],
+    }));
+  }
+}, []);
 
   const fetchVendorsForMatch = useCallback(async (matchId, customerData) => {
     console.log("🔵 fetchVendorsForMatch called with:", { matchId, customerData });
@@ -156,7 +195,7 @@ export const MatchingSheet = () => {
       const data = await response.json();
       const newMatchingData = data?.data || data || [];
 
-      console.log("📊 Fetched matching data:", newMatchingData.length, "requests");
+      // console.log("📊 Fetched matching data:", newMatchingData.length, "requests");
 
       if (matchingData.length > 0 && newMatchingData.length > matchingData.length) {
         const newCount = newMatchingData.length - matchingData.length;
@@ -179,11 +218,11 @@ export const MatchingSheet = () => {
 
   useEffect(() => {
     fetchMatchingData();
-    fetchVendorResponses();
+    // fetchVendorResponses();
 
     const interval = setInterval(() => {
       fetchMatchingData();
-      fetchVendorResponses();
+      // fetchVendorResponses();
     }, 30000);
 
     return () => clearInterval(interval);
@@ -345,6 +384,7 @@ export const MatchingSheet = () => {
       const productNeeded = safeValue(request.product_req) || "N/A";
       const totalQuantity = safeValue(request.qty);
       const vendorCount = request.vendorCount || 0;
+      const rfqCount = request.rfqCount || 0;
 
       return {
         mainRow: {
@@ -353,7 +393,7 @@ export const MatchingSheet = () => {
           Whatsapp_Number: customerWhatsapp,
           Product_Needed: productNeeded,
           Qty_Needed: totalQuantity,
-          "RFQ Status": "0/0",
+          "RFQ Status": `${rfqCount} / ${vendorCount}`,
         },
         customerName: customerName,
         customerEmail: safeValue(request.customerEmail),
@@ -364,6 +404,7 @@ export const MatchingSheet = () => {
         createdAt: safeValue(request.createdAt),
         customerId: safeValue(request.customerId),
         vendorCount: vendorCount,
+        rfqCount: rfqCount,
       };
     });
   }, [matchingData]);
@@ -464,6 +505,7 @@ export const MatchingSheet = () => {
             vendorDataMap={vendorDataMap}
             fetchVendorsForMatch={fetchVendorsForMatch}
             groupedMatchingData={groupedMatchingData}
+            fetchVendorResponses={fetchVendorResponses}
           />
         </div>
       </div>

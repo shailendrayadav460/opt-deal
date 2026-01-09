@@ -521,7 +521,8 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
 
       <div className="p-4">
         <p className="text-gray-600 text-sm mb-3 font-medium">
-          Showing {displayedDetailResults.length} of {currentViewResults.length} vendors.
+          Showing {displayedDetailResults.length} of {currentViewResults.length}{" "}
+          vendors.
         </p>
 
         <div className="block overflow-x-auto">
