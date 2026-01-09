@@ -38,8 +38,17 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                                     </div>
                                     <div className="flex-1">
                                         <p className="text-xs sm:text-sm font-semibold text-gray-900">WhatsApp Number</p>
-                                        <p className="text-[10px] sm:text-xs text-gray-600 mb-1 ">
-                                            {getFieldValue(selectedVendor, 'Potential_Buyer_1_Contact_Detail', 'contactDetails', 'contact_details', 'contact')}
+                                        <p className="text-[10px] sm:text-xs text-gray-600 mb-1 break-all">
+                                            {getFieldValue(
+                                                selectedVendor,
+                                                'Potential_Buyer_1_Contact_Details',
+                                                'Potential_Buyer_1_Contact_Detail',
+                                                'potentialBuyer1ContactDetails',
+                                                'potentialBuyer1ContactDetail',
+                                                'contactDetails',
+                                                'contact_details',
+                                                'contact'
+                                            )}
                                         </p>
                                     </div>
                                 </div>
@@ -50,9 +59,16 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                                         <Mail className="w-4 h-4 text-indigo-600" />
                                     </div>
                                     <div className="flex-1">
-                                        <p className=" text-xs sm:text-sm font-semibold text-gray-900 break-all">Email</p>
-                                        <p className=" text-[10px] sm:text-xs text-gray-600 mb-1 ">
-                                            {getFieldValue(selectedVendor, 'Potential_Buyer_1_Email', 'emailId', 'email_id', 'email')}
+                                        <p className="text-xs sm:text-sm font-semibold text-gray-900">Email</p>
+                                        <p className="text-[10px] sm:text-xs text-gray-600 mb-1 break-all">
+                                            {getFieldValue(
+                                                selectedVendor,
+                                                'Potential_Buyer_1_Email',
+                                                'potentialBuyer1Email',
+                                                'emailId',
+                                                'email_id',
+                                                'email'
+                                            )}
                                         </p>
                                     </div>
                                 </div>
@@ -68,8 +84,8 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                             <div className="space-y-3">
                                 {/* Product */}
                                 <div>
-                                    <p className="text-xs sm:text-sm font-semibold text-gray-900 break-all">Product</p>
-                                    <p className="text-[10px] sm:text-xs text-gray-600 mb-1 ">
+                                    <p className="text-xs sm:text-sm font-semibold text-gray-900">Product</p>
+                                    <p className="text-[10px] sm:text-xs text-gray-600 mb-1 break-words">
                                         {getFieldValue(selectedVendor, 'Item_Description', 'itemDescription', 'item_description')}
                                     </p>
                                 </div>
@@ -99,7 +115,7 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                                 {/* Potential Buyer 1 */}
                                 <div className="bg-orange-50 rounded-lg p-3">
                                     <p className="text-[10px] sm:text-xs text-gray-600 mb-1">Potential Buyer 1</p>
-                                    <p className="text-xs sm:text-sm font-bold text-orange-900">
+                                    <p className="text-xs sm:text-sm font-bold text-orange-900 break-words">
                                         {getFieldValue(selectedVendor, 'Potential_Buyer_1', 'potentialBuyer1', 'potential_buyer_1')}
                                     </p>
                                 </div>
@@ -107,7 +123,7 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                                 {/* Potential Buyer 2 */}
                                 <div className="bg-orange-50 rounded-lg p-3">
                                     <p className="text-[10px] sm:text-xs text-gray-600 mb-1">Potential Buyer 2</p>
-                                    <p className="text-xs sm:text-sm font-bold text-orange-900">
+                                    <p className="text-xs sm:text-sm font-bold text-orange-900 break-words">
                                         {getFieldValue(selectedVendor, 'Potential_Buyer_2', 'potentialBuyer2', 'potential_buyer_2')}
                                     </p>
                                 </div>
@@ -116,13 +132,24 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                     </div>
                 </div>
 
-                {/* Modal Footer */}
+                {/* Modal Footer - WhatsApp & Email Buttons */}
                 {/* <div className="border-t border-gray-200 p-3 sm:p-4 flex flex-col sm:flex-row gap-2">
                     <button
                         onClick={() => {
-                            const phone = getFieldValue(selectedVendor, 'Potential_Buyer_1_Contact_Detail', 'contactDetails', 'contact_details', 'contact');
-                            if (phone !== 'N/A') {
-                                window.open(`https://wa.me/${phone.replace(/[^0-9]/g, '')}`, '_blank');
+                            const phone = getFieldValue(
+                                selectedVendor,
+                                'Potential_Buyer_1_Contact_Details',
+                                'Potential_Buyer_1_Contact_Detail',
+                                'potentialBuyer1ContactDetails',
+                                'potentialBuyer1ContactDetail',
+                                'contactDetails',
+                                'contact_details',
+                                'contact'
+                            );
+                            if (phone && phone !== 'N/A') {
+                                // Remove all non-numeric characters and open WhatsApp
+                                const cleanPhone = phone.replace(/[^0-9]/g, '');
+                                window.open(`https://wa.me/${cleanPhone}`, '_blank');
                             } else {
                                 alert('WhatsApp number not available');
                             }
@@ -134,8 +161,15 @@ const VendorCRMDetailsModal = React.memo(({ selectedVendor, onClose }) => {
                     </button>
                     <button
                         onClick={() => {
-                            const email = getFieldValue(selectedVendor, 'Potential_Buyer_1_Email', 'emailId', 'email_id', 'email');
-                            if (email !== 'N/A') {
+                            const email = getFieldValue(
+                                selectedVendor,
+                                'Potential_Buyer_1_Email',
+                                'potentialBuyer1Email',
+                                'emailId',
+                                'email_id',
+                                'email'
+                            );
+                            if (email && email !== 'N/A') {
                                 window.location.href = `mailto:${email}`;
                             } else {
                                 alert('Email address not available');
