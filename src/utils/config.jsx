@@ -18,7 +18,7 @@ const API_CONFIG = {
 
   // 2. API Endpoints for CRM/Database
   API_ENDPOINTS: {
-    ALL_PRODUCTS: `${VENDOR_API_BASE_URL}/api/products/all`,
+    ALL_PRODUCTS: `${VENDOR_API_BASE_URL}/api/products/`,
     UPLOAD_CSV: `${VENDOR_API_BASE_URL}/api/products/upload-csv`,
   },
 
