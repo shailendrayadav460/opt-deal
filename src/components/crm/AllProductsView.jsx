@@ -8,206 +8,92 @@ import {
   RefreshCw,
   Phone,
   Mail,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import API_CONFIG, { getFieldValue } from "../../utils/config.jsx";
 import { VendorCRMDetailsModal } from "../shared/VendorCRMDetailsModal.jsx";
 import CsvUploadModal from "../csvUpload/CsvUploadModal.jsx";
+import axios from "axios";
 
-// =========================================================================
-// --- 💡 मॉड्यूल-लेवल डेटा कैश (Data Cache at Module Level) 💡 ---
-// यह डेटा कंपोनेंट के अनमाउंट होने पर भी मेमोरी में बना रहेगा।
-let vendorsCache = [];
-let isDataInitiallyLoaded = false;
-// =========================================================================
+import VENDOR_API_BASE_URL from "../../utils/config.jsx";
+import { base_url } from "../../utils/api.js";
 
-// --- Component: All Products (Database View) with Infinite Scroll & Sticky Header ---
-const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
+const AllProductsView = ({ isVisible }) => {
   if (!isVisible) {
     return null;
   }
 
-  // --- State Management ---
-  const [allVendorsState, setAllVendorsState] = useState(vendorsCache);
-  const [currentChunk, setCurrentChunk] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
+  const [itemsPerPage] = useState(50);
+  const [totalPages, setTotalPages] = useState(1);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [statusFilter, setStatusFilter] = useState("All");
   const [showUploadModal, setShowUploadModal] = useState(false);
-
-  // Tracks which cell is expanded (format: "row-index-field")
+  const [totalProductsCount, setTotalProductsCountState] = useState(0);
+  const [allProductdata, setAllProductdata] = useState([]);
   const [expandedCell, setExpandedCell] = useState(null);
+
+  console.log("All Product Data:", allProductdata);
 
   // --- Refs ---
   const tableContainerRef = useRef(null);
   const filteredVendorsRef = useRef([]);
 
-  // --- Configuration ---
-  const ITEMS_PER_PAGE = API_CONFIG.ITEMS_PER_PAGE || 10;
-  const GET_ALL_API = API_CONFIG.API_ENDPOINTS.ALL_PRODUCTS;
-  const UPLOAD_API = API_CONFIG.API_ENDPOINTS.UPLOAD_CSV;
-
-  // --- Core Infinite Scroll & Filter Logic ---
-
-  const filterAndChunkData = useCallback(
-    (term, status) => {
-      const filtered = vendorsCache.filter((vendor) => {
-        const description = (
-          getFieldValue(
-            vendor,
-            "Item_Description",
-            "itemDescription",
-            "item_description"
-          ) || ""
-        ).toLowerCase();
-        const buyer = (
-          getFieldValue(
-            vendor,
-            "Potential_Buyer_1",
-            "potentialBuyer1",
-            "potential_buyer_1"
-          ) || ""
-        ).toLowerCase();
-        const id = (vendor.Id || "").toString();
-        const vendorStatus = (
-          getFieldValue(vendor, "Status", "status") || "Active"
-        ).toLowerCase();
-
-        const matchesSearch =
-          description.includes(term.toLowerCase()) ||
-          buyer.includes(term.toLowerCase()) ||
-          id.includes(term.toLowerCase());
-
-        const matchesStatus =
-          status === "All" || vendorStatus === status.toLowerCase();
-
-        return matchesSearch && matchesStatus;
-      });
-
-      filteredVendorsRef.current = filtered;
-      setCurrentPage(1);
-      setCurrentChunk(filtered.slice(0, ITEMS_PER_PAGE));
-      setHasMore(filtered.length > ITEMS_PER_PAGE);
-      setError(
-        filtered.length === 0 && (term.trim() !== "" || status !== "All")
-          ? `No results found matching the current filters.`
-          : ""
+  const getAllProductsCount = async () => {
+    try {
+      const response = await axios.get(
+        `${base_url}/api/products/count/total`
       );
-    },
-    [ITEMS_PER_PAGE]
-  );
-
-  const fetchData = useCallback(
-    async (search = "", isRefresh = false) => {
-      if (isDataInitiallyLoaded && !isRefresh) return;
-
-      setLoading(true);
-      setError("");
-      setCurrentPage(1);
-
-      try {
-        const response = await fetch(GET_ALL_API, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            "ngrok-skip-browser-warning": "true",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(
-            `Failed to fetch data: ${response.status} ${response.statusText}`
-          );
-        }
-
-        const data = await response.json();
-        let vendorData =
-          data?.matches ||
-          data?.vendors ||
-          data?.data ||
-          data?.products ||
-          data?.results ||
-          data;
-        if (!Array.isArray(vendorData)) vendorData = [];
-
-        // --- Cache Update Logic ---
-        vendorsCache = vendorData;
-        setAllVendorsState(vendorsCache);
-        isDataInitiallyLoaded = true;
-        setTotalProductsCount(vendorsCache.length);
-
-        const initialFiltered = vendorsCache.filter((vendor) => {
-          const searchMatch = (
-            getFieldValue(
-              vendor,
-              "Item_Description",
-              "itemDescription",
-              "item_description"
-            ) || ""
-          )
-            .toLowerCase()
-            .includes(search.toLowerCase());
-          const statusMatch =
-            statusFilter === "All" ||
-            (
-              getFieldValue(vendor, "Status", "status") || "Active"
-            ).toLowerCase() === statusFilter.toLowerCase();
-          return searchMatch && statusMatch;
-        });
-
-        filteredVendorsRef.current = initialFiltered;
-        setCurrentChunk(initialFiltered.slice(0, ITEMS_PER_PAGE));
-        setHasMore(initialFiltered.length > ITEMS_PER_PAGE);
-
-        if (vendorsCache.length === 0) {
-          setError("No data found in API response. Please upload a CSV file.");
-        } else if (
-          initialFiltered.length === 0 &&
-          (search.trim() !== "" || statusFilter !== "All")
-        ) {
-          setError(`No results found matching the current filters.`);
-        } else {
-          setError("");
-        }
-      } catch (err) {
-        setError(
-          "❌ Error fetching data: " +
-            err.message +
-            ". Make sure the Database API URL is correct."
-        );
-        setAllVendorsState([]);
-        setCurrentChunk([]);
-        setHasMore(false);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [GET_ALL_API, ITEMS_PER_PAGE, setTotalProductsCount, statusFilter]
-  );
-
-  const loadMoreData = useCallback(() => {
-    if (loading || !hasMore) return;
-
-    const nextStartIndex = currentPage * ITEMS_PER_PAGE;
-    const filteredVendors = filteredVendorsRef.current;
-
-    if (nextStartIndex < filteredVendors.length) {
-      const nextChunk = filteredVendors.slice(
-        nextStartIndex,
-        nextStartIndex + ITEMS_PER_PAGE
-      );
-      setCurrentChunk((prev) => [...prev, ...nextChunk]);
-      setCurrentPage((prev) => prev + 1);
-      setHasMore(nextStartIndex + ITEMS_PER_PAGE < filteredVendors.length);
-    } else {
-      setHasMore(false);
+      setTotalProductsCountState(response.data.totalProducts);
+      // Calculate total pages based on total products
+      setTotalPages(Math.ceil(response.data.totalProducts / itemsPerPage));
+    } catch (error) {
+      console.error("Error fetching total products count:", error);
     }
-  }, [hasMore, loading, currentPage, ITEMS_PER_PAGE]);
+  };
+
+  useEffect(() => {
+    getAllProductsCount();
+  }, [itemsPerPage]);
+
+  const getAllProducts = async (page = 1) => {
+    setLoading(true);
+    setError("");
+    try {
+      // Calculate the offset based on page number
+      const offset = (page - 1) * itemsPerPage;
+      
+      // Pass page number and limit to your API
+      // Adjust the API endpoint based on your backend implementation
+      const response = await axios.get(
+        // `http://localhost:5000/api/products?page=${page}&limit=${itemsPerPage}&offset=${offset}`
+        `${base_url}/api/products?limit=${itemsPerPage}&cursor=${offset}`
+      );
+      
+      setAllProductdata(response.data.data);
+      
+      // If your API returns pagination info, use it
+      if (response.data.pagination) {
+        setTotalPages(response.data.pagination.totalPages);
+        setTotalProductsCountState(response.data.pagination.totalItems);
+      }
+    } catch (error) {
+      console.error("Error fetching all products:", error);
+      setError("Failed to fetch products. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    getAllProducts(currentPage);
+  }, [currentPage, itemsPerPage]);
 
   // --- Handlers ---
 
@@ -215,115 +101,74 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
     setExpandedCell((prev) => (prev === key ? null : key));
   }, []);
 
-  const handleCSVUpload = async (event) => {
-    const file = event.target.files[0];
-    if (!file) return;
-    setLoading(true);
-    setError("");
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const response = await fetch(UPLOAD_API, {
-        method: "POST",
-        headers: { "ngrok-skip-browser-warning": "true" },
-        body: formData,
-      });
-      if (!response.ok) {
-        const errorText = await response.text();
-        let errorData = {};
-        try {
-          errorData = JSON.parse(errorText);
-        } catch {
-          errorData = { message: errorText };
-        }
-        throw new Error(
-          errorData?.message ||
-            `Upload failed: ${response.status} ${response.statusText}`
-        );
-      }
-      alert("✅ CSV uploaded successfully! Refreshing data...");
-      isDataInitiallyLoaded = false;
-      setTimeout(() => fetchData(searchTerm, true), 1000);
-    } catch (err) {
-      setError("❌ Error uploading CSV: " + err.message);
-    } finally {
-      setLoading(false);
-      event.target.value = "";
-    }
-  };
-
   const openDetailsModal = (vendor) => {
     setSelectedVendor(vendor);
     setShowDetailsModal(true);
   };
+  
   const closeDetailsModal = () => {
     setShowDetailsModal(false);
     setSelectedVendor(null);
   };
 
-  // --- Effects ---
-
-  useEffect(() => {
-    if (isVisible && !isDataInitiallyLoaded) {
-      fetchData(searchTerm);
-    } else if (
-      isVisible &&
-      isDataInitiallyLoaded &&
-      currentChunk.length === 0
-    ) {
-      filterAndChunkData(searchTerm, statusFilter);
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setCurrentPage(newPage);
+      // Scroll to top of table when page changes
+      if (tableContainerRef.current) {
+        tableContainerRef.current.scrollTop = 0;
+      }
     }
-  }, [
-    isVisible,
-    fetchData,
-    searchTerm,
-    currentChunk.length,
-    filterAndChunkData,
-    statusFilter,
-  ]);
+  };
 
-  useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      if (isVisible && vendorsCache.length > 0) {
-        filterAndChunkData(searchTerm, statusFilter);
+  const handleRefresh = () => {
+    setCurrentPage(1);
+    getAllProducts(1);
+    getAllProductsCount();
+  };
+
+  // Generate page numbers to display
+  const getPageNumbers = () => {
+    const pages = [];
+    const maxPagesToShow = 5;
+    
+    if (totalPages <= maxPagesToShow) {
+      for (let i = 1; i <= totalPages; i++) {
+        pages.push(i);
       }
-    }, 300);
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchTerm, statusFilter, filterAndChunkData, isVisible]);
-
-  // --- FIX: Updated Scroll Listener Logic ---
-  useEffect(() => {
-    const scrollContainer = tableContainerRef.current;
-    if (!scrollContainer || !isVisible) return;
-
-    const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
-      // Buffer of 50px to trigger before reaching absolute bottom
-      if (scrollHeight - scrollTop <= clientHeight + 50) {
-        loadMoreData();
+    } else {
+      if (currentPage <= 3) {
+        for (let i = 1; i <= 4; i++) pages.push(i);
+        pages.push('...');
+        pages.push(totalPages);
+      } else if (currentPage >= totalPages - 2) {
+        pages.push(1);
+        pages.push('...');
+        for (let i = totalPages - 3; i <= totalPages; i++) pages.push(i);
+      } else {
+        pages.push(1);
+        pages.push('...');
+        pages.push(currentPage - 1);
+        pages.push(currentPage);
+        pages.push(currentPage + 1);
+        pages.push('...');
+        pages.push(totalPages);
       }
-    };
-
-    scrollContainer.addEventListener("scroll", handleScroll);
-    return () => {
-      if (scrollContainer) {
-        scrollContainer.removeEventListener("scroll", handleScroll);
-      }
-    };
-  }, [loadMoreData, isVisible, currentChunk]); // Added currentChunk dependency for height changes
-
-  // --- Render ---
+    }
+    
+    return pages;
+  };
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Header / Search / Upload Area Area */}
+      {/* Header / Search / Upload Area */}
       <div className="bg-white border-b border-gray-200 shadow-sm p-3 sm:p-4 md:p-6 flex-shrink-0">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
             <input
               type="text"
-              placeholder="Search in Database (Client-side)"
+              placeholder="Search product..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10 pr-3 py-2 border border-gray-300 rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs sm:text-sm font-bold"
@@ -331,8 +176,8 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
           </div>
 
           <div className="flex gap-2 flex-shrink-0">
-            <button
-              onClick={() => fetchData(searchTerm, true)}
+            {/* <button
+              onClick={handleRefresh}
               disabled={loading}
               className={`px-3 py-2 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm shadow-md transition-all font-bold ${
                 loading
@@ -340,30 +185,15 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                   : "bg-green-600 text-white hover:bg-green-700"
               }`}
             >
-              <RefreshCw
-                className={`w-4 h-4 ${
-                  loading && searchTerm.trim() === "" ? "animate-spin" : ""
-                }`}
-              />
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh DB</span>
-            </button>
-            {/* <label className="bg-indigo-600 text-white px-3 py-2 rounded-lg hover:bg-indigo-700 cursor-pointer flex items-center justify-center gap-2 text-xs sm:text-sm shadow-md transition-all font-bold">
-              <Upload className="w-4 h-4" />
-              <span>Upload CSV</span>
-              <input
-                type="file"
-                accept=".csv"
-                onChange={handleCSVUpload}
-                className="hidden"
-              />
-            </label> */}
+            </button> */}
 
             {showUploadModal && (
               <CsvUploadModal
                 onClose={() => setShowUploadModal(false)}
                 onSuccess={() => {
-                  isDataInitiallyLoaded = false;
-                  fetchData("", true);
+                  handleRefresh();
                 }}
               />
             )}
@@ -380,14 +210,14 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3 sm:p-4 md:p-6 pb-0 flex-shrink-0">
+      {/* <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3 sm:p-4 md:p-6 pb-0 flex-shrink-0">
         <div className="bg-white rounded-xl p-3 sm:p-4 border-l-4 border-indigo-500 shadow-md flex items-center justify-between">
           <div>
             <p className="text-gray-600 text-[10px] sm:text-xs mb-1 font-bold">
-              Total Products (DB)
+              Total Products
             </p>
             <p className="text-xl sm:text-2xl font-bold text-gray-900">
-              {vendorsCache.length}
+              {totalProductsCount}
             </p>
           </div>
           <div className="bg-indigo-100 p-2 rounded-full">
@@ -397,10 +227,10 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
         <div className="bg-white rounded-xl p-3 sm:p-4 border-l-4 border-green-500 shadow-md flex items-center justify-between">
           <div>
             <p className="text-gray-600 text-[10px] sm:text-xs mb-1 font-bold">
-              Filtered Results
+              Current Page
             </p>
             <p className="text-xl sm:text-2xl font-bold text-gray-900">
-              {filteredVendorsRef.current.length}
+              {currentPage} / {totalPages}
             </p>
           </div>
           <div className="bg-green-100 p-2 rounded-full">
@@ -413,14 +243,14 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
               Displayed Items
             </p>
             <p className="text-xl sm:text-2xl font-bold text-gray-900">
-              {currentChunk.length}
+              {allProductdata.length}
             </p>
           </div>
           <div className="bg-purple-100 p-2 rounded-full">
             <Package className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
           </div>
         </div>
-      </div>
+      </div> */}
 
       {/* Main Content Area */}
       <div className="flex-1 p-3 sm:p-4 md:p-6 pt-3 overflow-hidden">
@@ -431,7 +261,7 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
           </div>
         )}
 
-        {loading && currentChunk.length === 0 && (
+        {loading && allProductdata.length === 0 && (
           <div className="text-center py-6 bg-white rounded-xl shadow-md">
             <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-indigo-600"></div>
             <p className="mt-2 text-gray-600 text-xs sm:text-sm font-medium">
@@ -439,8 +269,9 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
             </p>
           </div>
         )}
+        
         {!loading &&
-          currentChunk.length === 0 &&
+          allProductdata.length === 0 &&
           !error &&
           searchTerm.trim() === "" &&
           statusFilter === "All" && (
@@ -455,9 +286,9 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
             </div>
           )}
 
-        {currentChunk.length > 0 && (
-          <div className="bg-white rounded-xl shadow-lg flex flex-col h-full overflow-hidden">
-            {/* Table Container with Fixed Scroll Logic */}
+        {allProductdata.length > 0 && (
+          <div className="bg-white rounded-md shadow-lg flex flex-col h-full overflow-hidden">
+            {/* Table Container */}
             <div
               ref={tableContainerRef}
               className="overflow-y-auto flex-1 relative"
@@ -496,7 +327,7 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
-                    {currentChunk.map((vendor, index) => {
+                    {allProductdata.map((vendor, index) => {
                       const descriptionKey = `${index}-desc`;
                       const buyer1Key = `${index}-buyer1`;
                       const buyer2Key = `${index}-buyer2`;
@@ -628,20 +459,102 @@ const AllProductsView = ({ setTotalProductsCount, isVisible }) => {
                   </tbody>
                 </table>
               </div>
-              {/* Loading Indicator */}
-              {hasMore && (
-                <div className="text-center py-4 bg-white">
-                  <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-gray-200 border-t-indigo-600"></div>
-                  <p className="mt-1 text-gray-600 text-xs font-medium">
-                    Loading more products...
+            </div>
+
+            {/* Pagination Controls */}
+            <div className="border-t border-gray-200 bg-gray-50 px-4 py-3 flex items-center justify-between">
+              <div className="flex-1 flex justify-between sm:hidden">
+                <button
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1 || loading}
+                  className={`relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md ${
+                    currentPage === 1 || loading
+                      ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                      : "bg-white text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  Previous
+                </button>
+                <button
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages || loading}
+                  className={`ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md ${
+                    currentPage === totalPages || loading
+                      ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                      : "bg-white text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  Next
+                </button>
+              </div>
+              <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm text-gray-700">
+                    Showing{" "}
+                    <span className="font-medium">
+                      {(currentPage - 1) * itemsPerPage + 1}
+                    </span>{" "}
+                    to{" "}
+                    <span className="font-medium">
+                      {Math.min(currentPage * itemsPerPage, totalProductsCount)}
+                    </span>{" "}
+                    of{" "}
+                    <span className="font-medium">{totalProductsCount}</span>{" "}
+                    results
                   </p>
                 </div>
-              )}
-              {!hasMore && currentChunk.length > 0 && (
-                <div className="text-center py-4 text-gray-500 text-sm border-t border-gray-200 bg-white">
-                  --- End of List ({currentChunk.length} total) ---
+                <div>
+                  <nav className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">
+                    <button
+                      onClick={() => handlePageChange(currentPage - 1)}
+                      disabled={currentPage === 1 || loading}
+                      className={`relative inline-flex items-center px-2 py-2 rounded-l-md border border-gray-300 text-sm font-medium ${
+                        currentPage === 1 || loading
+                          ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                          : "bg-white text-gray-500 hover:bg-gray-50"
+                      }`}
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    
+                    {getPageNumbers().map((page, idx) => (
+                      page === '...' ? (
+                        <span
+                          key={`ellipsis-${idx}`}
+                          className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-700"
+                        >
+                          ...
+                        </span>
+                      ) : (
+                        <button
+                          key={page}
+                          onClick={() => handlePageChange(page)}
+                          disabled={loading}
+                          className={`relative inline-flex items-center px-4 py-2 border text-sm font-medium ${
+                            currentPage === page
+                              ? "z-10 bg-indigo-50 border-indigo-500 text-indigo-600"
+                              : "bg-white border-gray-300 text-gray-500 hover:bg-gray-50"
+                          } ${loading ? "cursor-not-allowed" : ""}`}
+                        >
+                          {page}
+                        </button>
+                      )
+                    ))}
+                    
+                    <button
+                      onClick={() => handlePageChange(currentPage + 1)}
+                      disabled={currentPage === totalPages || loading}
+                      className={`relative inline-flex items-center px-2 py-2 rounded-r-md border border-gray-300 text-sm font-medium ${
+                        currentPage === totalPages || loading
+                          ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                          : "bg-white text-gray-500 hover:bg-gray-50"
+                      }`}
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                  </nav>
                 </div>
-              )}
+              </div>
             </div>
           </div>
         )}

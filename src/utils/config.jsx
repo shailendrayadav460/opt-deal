@@ -1,12 +1,15 @@
-// API Base Configuration
-const VENDOR_API_BASE_URL = "https://opt2dealapi.opt2deal.com";
+import { base_url } from './api'
+
+
+// const VENDOR_API_BASE_URL = "https://opt2dealapi.opt2deal.com";
+const VENDOR_API_BASE_URL = `${base_url}`;
 
 const API_CONFIG = {
   VENDOR_API_BASE_URL: VENDOR_API_BASE_URL, // Base URLs
   MATCHING_API_URL: `${VENDOR_API_BASE_URL}/api/matching/customer-requests/all`, // Matching & Request APIs
 
   // N8N Webhook URLs
-  N8N_WEBHOOK_URL: "https://n8n.avertisystems.com/webhook-test/send-vendor-rfq",
+  N8N_WEBHOOK_URL: "https://n8n.avertisystems.com/webhook/send-vendor-rfq",
   N8N_CUSTOMER_OFFER_URL:
     "https://n8n.avertisystems.com/webhook-test/send-customer-offer",
   ITEMS_PER_PAGE: 50,
