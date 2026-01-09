@@ -76,6 +76,98 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
   };
 
   // --- SEARCH LOGIC (API Call - Progressive Loading) ---
+  // const performSearch = useCallback(async () => {
+  //   const terms = getSearchTerms;
+  //   if (terms.length === 0) {
+  //     setError(
+  //       "Please enter at least one product search term (3+ characters) separated by commas."
+  //     );
+  //     setRawSearchResults([]);
+  //     setTotalProductsCount(0);
+  //     return;
+  //   }
+
+  //   setLoading(true);
+  //   setError("");
+  //   setRawSearchResults([]);
+  //   setSelectedProductTerm(null);
+
+  //   let errorOccurred = false;
+  //   let cumulativeResults = [];
+
+  //   // Asynchronously process each search term sequentially for progressive display
+  //   const searchPromises = terms.map((term) => async () => {
+  //     const apiUrl = `${SEARCH_API_URL}?itemDescription=${encodeURIComponent(
+  //       term
+  //     )}`;
+
+  //     try {
+  //       const response = await fetch(apiUrl, {
+  //         method: "GET",
+  //         headers: {
+  //           "Content-Type": "application/json",
+  //           "ngrok-skip-browser-warning": "true",
+  //         },
+  //       });
+
+  //       if (!response.ok) {
+  //         throw new Error(
+  //           `API returned status ${response.status} for term: ${term}`
+  //         );
+  //       }
+
+  //       const data = await response.json();
+  //       // let results = data?.matches || data?.data || data;
+  //       // if (!Array.isArray(results)) results = [];
+
+  //       let results = [];
+
+  //       if (
+  //         data?.results &&
+  //         Array.isArray(data.results) &&
+  //         data.results.length > 0 &&
+  //         Array.isArray(data.results[0].matches)
+  //       ) {
+  //         results = data.results[0].matches;
+  //       }
+
+  //       const taggedResults = results.map((item) => ({
+  //         ...item,
+  //         sourceSearchTerm: term,
+  //       }));
+
+  //       // --- PROGRESSIVE UPDATE: Update state with new results instantly ---
+  //       cumulativeResults.push(...taggedResults);
+  //       // setRawSearchResults([...cumulativeResults]);
+  //       setRawSearchResults(cumulativeResults.slice());
+  //     } catch (err) {
+  //       console.error(`Error searching for ${term}:`, err);
+  //       setError((prev) =>
+  //         prev
+  //           ? prev
+  //           : `API Search failed for one or more terms (e.g., "${term}"). Check the URL or server.`
+  //       );
+  //       errorOccurred = true;
+  //     }
+  //   });
+
+  //   // Execute the search promises sequentially (using 'await' in the loop)
+  //   for (const searchFunc of searchPromises) {
+  //     await searchFunc();
+  //   }
+
+  //   // Final cleanup
+  //   const finalCount = cumulativeResults.length;
+  //   setTotalProductsCount(finalCount);
+
+  //   if (finalCount === 0 && !errorOccurred) {
+  //     setError(`No API results found for the entered terms.`);
+  //   } else if (!errorOccurred) {
+  //     setError("");
+  //   }
+  //   setLoading(false);
+  // }, [getSearchTerms, setTotalProductsCount]);
+
   const performSearch = useCallback(async () => {
     const terms = getSearchTerms;
     if (terms.length === 0) {
@@ -93,10 +185,9 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
     setSelectedProductTerm(null);
 
     let errorOccurred = false;
-    let cumulativeResults = [];
 
-    // Asynchronously process each search term sequentially for progressive display
-    const searchPromises = terms.map((term) => async () => {
+    // Process each search term sequentially
+    for (const term of terms) {
       const apiUrl = `${SEARCH_API_URL}?itemDescription=${encodeURIComponent(
         term
       )}`;
@@ -117,9 +208,6 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
         }
 
         const data = await response.json();
-        // let results = data?.matches || data?.data || data;
-        // if (!Array.isArray(results)) results = [];
-
         let results = [];
 
         if (
@@ -136,9 +224,8 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
           sourceSearchTerm: term,
         }));
 
-        // --- PROGRESSIVE UPDATE: Update state with new results instantly ---
-        cumulativeResults.push(...taggedResults);
-        setRawSearchResults([...cumulativeResults]);
+        // FIXED: Use functional update to append without spreading large arrays
+        setRawSearchResults((prev) => prev.concat(taggedResults));
       } catch (err) {
         console.error(`Error searching for ${term}:`, err);
         setError((prev) =>
@@ -148,22 +235,21 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
         );
         errorOccurred = true;
       }
+    }
+
+    // Final cleanup - get current count from state
+    setRawSearchResults((currentResults) => {
+      setTotalProductsCount(currentResults.length);
+
+      if (currentResults.length === 0 && !errorOccurred) {
+        setError(`No API results found for the entered terms.`);
+      } else if (!errorOccurred) {
+        setError("");
+      }
+
+      return currentResults;
     });
 
-    // Execute the search promises sequentially (using 'await' in the loop)
-    for (const searchFunc of searchPromises) {
-      await searchFunc();
-    }
-
-    // Final cleanup
-    const finalCount = cumulativeResults.length;
-    setTotalProductsCount(finalCount);
-
-    if (finalCount === 0 && !errorOccurred) {
-      setError(`No API results found for the entered terms.`);
-    } else if (!errorOccurred) {
-      setError("");
-    }
     setLoading(false);
   }, [getSearchTerms, setTotalProductsCount]);
 
@@ -435,17 +521,16 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
 
       <div className="p-4">
         <p className="text-gray-600 text-sm mb-3 font-medium">
-          Showing **{displayedDetailResults.length}** of **
-          {currentViewResults.length}** vendors.
+          Showing {displayedDetailResults.length} of {currentViewResults.length} vendors.
         </p>
 
         <div className="block overflow-x-auto">
-          <table className="w-full table-auto min-w-[1200px]">
+          <table className="w-full table-auto" ref={listRef}>
             <thead className="bg-indigo-600 sticky top-0">
               <tr>
-                <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">
+                {/* <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[10%]">
                   Source Term
-                </th>
+                </th> */}
                 <th className="px-2 py-2 text-left text-xs font-medium text-white uppercase tracking-wider w-[15%]">
                   Item Description
                 </th>
@@ -479,12 +564,12 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
               {displayedDetailResults.map((vendor, index) => {
                 const contactDetail = getFieldValue(
                   vendor,
-                  "Potential_Buyer_1_Contact_Detail",
+                  "contactDetail",
                   "potentialBuyer1ContactDetail"
                 );
                 const emailDetail = getFieldValue(
                   vendor,
-                  "Potential_Buyer_1_Email",
+                  "email",
                   "potentialBuyer1Email"
                 );
 
@@ -493,9 +578,9 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                     key={index}
                     className="hover:bg-purple-50 transition-colors"
                   >
-                    <td className="px-2 py-2 text-[11px] text-gray-500 max-w-[150px] truncate">
+                    {/* <td className="px-2 py-2 text-[11px] text-gray-500 max-w-[150px] truncate">
                       {vendor.sourceSearchTerm || "N/A"}
-                    </td>
+                    </td> */}
 
                     <td className="px-2 py-2 text-[11px] text-gray-900 font-medium max-w-[200px] truncate">
                       {getFieldValue(
@@ -549,6 +634,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                       <div className="flex items-center gap-1 text-green-600 truncate max-w-[100px]">
                         <Phone className="w-3 h-3 flex-shrink-0" />
                         <span className="text-xs">
+                          {/* {console.log("Contact Detail:", contactDetail)} */}
                           {contactDetail || "N/A"}{" "}
                         </span>
                       </div>
@@ -556,6 +642,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
                     <td className="px-2 py-2 text-[10px]">
                       <div className="flex items-center gap-1 text-gray-600 truncate max-w-[100px]">
                         <Mail className="w-3 h-3 flex-shrink-0" />
+                        {/* {console.log("Email Detail:", emailDetail)} */}
                         <span className="text-xs">{emailDetail || "N/A"}</span>
                       </div>
                     </td>
@@ -683,7 +770,7 @@ const SearchProductsView = ({ setTotalProductsCount, isVisible }) => {
           <div className="text-center py-6 bg-white rounded-xl shadow-md">
             <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-purple-600"></div>
             <p className="mt-2 text-gray-600 text-xs sm:text-sm font-medium">
-              Searching API for {getSearchTerms.length} products...
+              Searching for {getSearchTerms.length} products...
               <span className="font-bold block text-purple-700">
                 Results will appear dynamically.
               </span>
