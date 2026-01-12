@@ -1,1489 +1,1124 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-import {
-  Search,
-  Package,
-  X,
-  Mail,
-  Eye,
-  CheckCircle,
-  Clock,
-  AlertCircle,
-  User,
-  Phone,
-  Send,
-  DollarSign,
-} from "lucide-react";
-import CONFIG from "../utils/config.jsx";
-import { safeValue, getFieldValue } from "../utils/config.jsx";
+import React, { useState, useEffect } from 'react';
+import { Calendar, Upload, Mail, Send, CheckCircle, XCircle, AlertCircle, Plus, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 
-const VendorRow = React.memo(
-  ({
-    vendor,
-    onSendRFQ,
-    rfqStatus,
-    onViewResponse,
-    isSelected,
-    onToggleSelect,
-    vendorResponse,
-  }) => {
-    const rfqKey = `${vendor.matchId}-${vendor.id}`;
-    const status = rfqStatus[rfqKey];
+// Main App Component
+export default function BulkEmailCRM() {
+  // Original CSV data - STATIC (never changes)
+  const [originalCsvData, setOriginalCsvData] = useState([]);
+  
+  // Valid emails with dynamic status updates
+  const [validEmails, setValidEmails] = useState([]);
+  
+  // Pagination states
+  const [csvDisplayCount, setCsvDisplayCount] = useState(6);
+  const [validEmailsDisplayCount, setValidEmailsDisplayCount] = useState(6);
+  
+  // Refs for scrolling
+  const validEmailsRef = React.useRef(null);
+  const csvDataRef = React.useRef(null);
+  
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [selectedCount, setSelectedCount] = useState(0);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [showMailSelector, setShowMailSelector] = useState(false);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [showCreateTemplate, setShowCreateTemplate] = useState(false);
+  const [showEmailDetail, setShowEmailDetail] = useState(false);
+  const [selectedEmailDetail, setSelectedEmailDetail] = useState(null);
+  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [alerts, setAlerts] = useState([]);
 
-    // ✅ FIXED: Check if vendor has REAL response from API based on exact API structure
-    const hasResponse =
-      vendorResponse &&
-      (vendorResponse.status === "YES" ||
-        vendorResponse.status === "1" ||
-        vendorResponse.status === "0" ||
-        vendorResponse.status === "NO" ||
-        vendorResponse.bestPrice !== null ||
-        vendorResponse.responseReceivedAt !== null);
+  const [templates, setTemplates] = useState([
+    {
+      id: 1,
+      name: "Welcome Email",
+      subject: "Welcome to Our Platform!",
+      message: "Hi there!\n\nWelcome to our platform. We're excited to have you on board!\n\nBest regards,\nThe Team"
+    },
+    {
+      id: 2,
+      name: "Newsletter",
+      subject: "Monthly Newsletter - Latest Updates",
+      message: "Hello!\n\nHere are the latest updates from our platform this month.\n\nStay tuned for more!\n\nBest,\nThe Team"
+    },
+    {
+      id: 3,
+      name: "Product Launch",
+      subject: "Exciting New Product Launch!",
+      message: "Dear Customer,\n\nWe're thrilled to announce our new product launch. Check it out today!\n\nCheers,\nThe Team"
+    },
+    {
+      id: 4,
+      name: "Follow Up",
+      subject: "Following Up - Have You Seen This?",
+      message: "Hi,\n\nJust following up on our previous message. We'd love to hear from you!\n\nBest,\nThe Team"
+    },
+    {
+      id: 5,
+      name: "Thank You",
+      subject: "Thank You for Your Support!",
+      message: "Dear Valued Customer,\n\nThank you for your continued support. We appreciate you!\n\nWarm regards,\nThe Team"
+    }
+  ]);
 
-    // ✅ FIXED: Determine if response is positive (available)
-    const isPositiveResponse =
-      vendorResponse &&
-      (vendorResponse.status === "YES" || vendorResponse.status === "1");
+  // Email validation function
+  const validateEmail = (email) => {
+    const re = /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    return re.test(String(email).toLowerCase());
+  };
 
-    const vendorName = safeValue(vendor.Potential_Buyer_1);
-    const itemDescription = safeValue(vendor.Item_Description);
-    const availableQty = safeValue(vendor.Quantity);
-    const uqc = safeValue(vendor.UQC);
-    const price = safeValue(vendor.Unit_Price);
-    const vendorItemId = safeValue(vendor.id);
+  // Parse CSV
+  const handleCSVUpload = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
 
-    return (
-      <div
-        className={`flex flex-col lg:flex-row lg:items-center justify-between p-3 rounded-xl border-2 transition-all gap-3 ${
-          isPositiveResponse
-            ? "bg-green-50 border-green-400 hover:border-green-500 hover:shadow-xl"
-            : hasResponse
-            ? "bg-red-50 border-red-400 hover:border-red-500 hover:shadow-lg"
-            : "bg-gray-50 border-gray-200 hover:border-indigo-300 hover:shadow-md"
-        }`}
-      >
-        <div className="flex items-center gap-3 flex-1">
-          <input
-            type="checkbox"
-            checked={isSelected}
-            onChange={onToggleSelect}
-            className="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
-          />
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      const lines = text.split('\n');
+      const headers = lines[0].split(',').map(h => h.trim());
+      
+      const parsedOriginalData = [];
+      const parsedValidEmails = [];
+      
+      for (let i = 1; i < lines.length; i++) {
+        if (lines[i].trim()) {
+          const values = lines[i].split(',').map(v => v.trim());
+          const email = values[0] || values[headers.indexOf('email')] || values[headers.indexOf('Email')];
+          
+          if (email) {
+            const isValid = validateEmail(email);
+            
+            // Original CSV data - STATIC (never changes)
+            const originalEmailData = {
+              sno: i,
+              email: email,
+              valid: isValid,
+              status: isValid ? 'pending' : 'invalid'
+            };
+            parsedOriginalData.push(originalEmailData);
+            
+            // Valid emails - DYNAMIC (will update with status changes)
+            if (isValid) {
+              const validEmailData = {
+                sno: i,
+                email: email,
+                valid: true,
+                status: 'pending'
+              };
+              parsedValidEmails.push(validEmailData);
+            }
+          }
+        }
+      }
+      
+      // Set original static data
+      setOriginalCsvData(parsedOriginalData);
+      
+      // Set valid emails (these will be updated dynamically)
+      setValidEmails(parsedValidEmails);
+      
+      // Reset pagination to 6
+      setCsvDisplayCount(6);
+      setValidEmailsDisplayCount(6);
+      
+      addAlert('success', `CSV uploaded successfully! Found ${parsedValidEmails.length} valid emails out of ${parsedOriginalData.length} total.`);
+    };
+    reader.readAsText(file);
+  };
 
-          {/* ✅ FIXED: Response indicator icon */}
-          {isPositiveResponse && (
-            <div className="flex-shrink-0">
-              <CheckCircle className="w-5 h-5 text-green-600 animate-pulse" />
-            </div>
-          )}
-          {hasResponse && !isPositiveResponse && (
-            <div className="flex-shrink-0">
-              <AlertCircle className="w-5 h-5 text-red-600 animate-pulse" />
-            </div>
-          )}
+  // Add alert
+  const addAlert = (type, message) => {
+    const id = Date.now();
+    setAlerts(prev => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setAlerts(prev => prev.filter(alert => alert.id !== id));
+    }, 5000);
+  };
 
-          <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-            <div>
-              <span className="text-[10px] text-gray-500 block font-semibold mb-1">
-                Vendor Item ID
-              </span>
-              <span className="font-bold text-indigo-600 text-[11px]">
-                {vendorItemId}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-gray-500 block font-semibold mb-1">
-                Vendor
-              </span>
-              <span className="font-bold text-gray-800">{vendorName}</span>
-            </div>
-            <div className="sm:col-span-2 lg:col-span-1">
-              <span className="text-[10px] text-gray-500 block font-semibold mb-1">
-                Item
-              </span>
-              <span className="text-gray-700 line-clamp-2">
-                {itemDescription}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-gray-500 block font-semibold mb-1">
-                Available Qty
-              </span>
-              <span className="text-gray-800 font-medium">
-                {availableQty} {uqc}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-gray-500 block font-semibold mb-1">
-                Price
-              </span>
-              <span className="text-green-700 font-bold text-sm">₹{price}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            onClick={() => onSendRFQ(vendor, rfqKey)}
-            disabled={status === "sending" || status === "sent"}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-md whitespace-nowrap ${
-              status === "sent"
-                ? "bg-green-100 text-green-700 border-2 border-green-400"
-                : status === "sending"
-                ? "bg-yellow-100 text-yellow-700 border-2 border-yellow-400"
-                : "bg-indigo-600 text-white hover:bg-indigo-700 hover:shadow-lg transform hover:scale-105"
-            }`}
-          >
-            {status === "sent" ? (
-              <>✅ RFQ Sent</>
-            ) : status === "sending" ? (
-              <>
-                <div className="w-3 h-3 border-2 border-yellow-600 border-t-transparent rounded-full animate-spin" />
-                Sending...
-              </>
-            ) : (
-              <>
-                <Mail className="w-3 h-3" />
-                Send RFQ
-              </>
-            )}
-          </button>
-
-          <button
-            onClick={() => onViewResponse(vendor, vendorResponse)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold shadow-md hover:shadow-lg transform hover:scale-105 transition-all flex items-center gap-2 whitespace-nowrap ${
-              isPositiveResponse
-                ? "bg-green-600 text-white hover:bg-green-700 ring-2 ring-green-400"
-                : hasResponse
-                ? "bg-red-600 text-white hover:bg-red-700 ring-2 ring-red-400"
-                : "bg-purple-600 text-white hover:bg-purple-700"
-            }`}
-          >
-            {isPositiveResponse ? (
-              <>
-                <CheckCircle className="w-4 h-4 animate-pulse" />✅ Available
-              </>
-            ) : hasResponse ? (
-              <>
-                <AlertCircle className="w-4 h-4 animate-pulse" />❌ Not
-                Available
-              </>
-            ) : (
-              <>
-                <Eye className="w-3 h-3" />
-                Response
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    );
-  }
-);
-
-const MatchingTable = React.memo(
-  ({
-    filteredMatching,
-    matchingPrimaryCols,
-    getRFQStatusForGroup,
-    expandedRow,
-    setExpandedRow,
-    setSelectedBuyer,
-    selectedVendors,
-    setSelectedVendors,
-    sendRFQ,
-    sendAllRFQ,
-    sendSelectedRFQ,
-    rfqStatus,
-    handleViewVendorResponse,
-    newEntries,
-    vendorResponses,
-  }) => {
-
-    console.log("Rendering MatchingTable with filteredMatchingggggggggggg:", filteredMatching);
+  // Send emails - Only updates Valid Emails table (dynamic)
+  const handleSendEmails = () => {
+    if (!selectedDate) {
+      addAlert('error', 'Please select a date first!');
+      return;
+    }
     
-    const getCellValue = (row, key) => safeValue(row[key]);
+    if (selectedCount === 0) {
+      addAlert('error', 'Please select number of emails to send!');
+      return;
+    }
+    
+    if (!selectedTemplate) {
+      addAlert('error', 'Please select a template first!');
+      return;
+    }
 
-    return (
-      <div className="overflow-auto flex-1">
-        <table className="w-full">
-          <thead className="bg-indigo-50 border-b-2 border-indigo-200 sticky top-0">
-            <tr>
-              {matchingPrimaryCols.map((col) => (
-                <th
-                  key={col}
-                  className="px-2 py-2 text-left font-bold text-indigo-700 uppercase tracking-wide text-[10px] whitespace-nowrap"
-                >
-                  {col.replace(/_/g, " ")}
-                </th>
-              ))}
-              <th className="px-2 py-2 text-left font-bold text-indigo-700 uppercase tracking-wide text-[10px] whitespace-nowrap">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {filteredMatching.map((group, idx) => {
-              console.log("Rendering group idx:", idx, group);
-              const row = group.mainRow;
-              const matchingVendors = group.vendors;
-              const isExpanded = expandedRow === idx;
-              const rowKey = `row-${idx}`;
-              const selectedVendorsForRow = selectedVendors[rowKey] || [];
-              const rfqStats = getRFQStatusForGroup(
-                matchingVendors,
-                vendorResponses
-              );
+    // Simulate sending emails - ONLY update Valid Emails table
+    setTimeout(() => {
+      const updatedValidEmails = validEmails.map((email, index) => {
+        if (index < selectedCount) {
+          return { ...email, status: Math.random() > 0.05 ? 'sent' : 'failed' };
+        }
+        return email;
+      });
+      
+      // Update only valid emails (dynamic table)
+      setValidEmails(updatedValidEmails);
+      
+      // CSV data remains unchanged (static table)
+      
+      setShowMailSelector(false);
+      addAlert('success', `Successfully sent ${selectedCount} emails!`);
+    }, 1000);
+  };
 
-              const rfqStatusStyles =
-                rfqStats.total === 0
-                  ? "bg-gray-100 text-gray-600"
-                  : rfqStats.responded === rfqStats.total
-                  ? "bg-green-100 text-green-700 ring-2 ring-green-400"
-                  : rfqStats.responded > 0
-                  ? "bg-yellow-100 text-yellow-700 ring-2 ring-yellow-400"
-                  : "bg-gray-100 text-gray-600";
+  // Handle email click to show details
+  const handleEmailClick = (email) => {
+    setSelectedEmailDetail(email);
+    setShowEmailDetail(true);
+  };
 
-              const rfqIcon =
-                rfqStats.total === 0 ? (
-                  <AlertCircle className="w-3 h-3" />
-                ) : rfqStats.responded === rfqStats.total ? (
-                  <CheckCircle className="w-3 h-3" />
-                ) : rfqStats.responded > 0 ? (
-                  <Clock className="w-3 h-3 animate-pulse" />
-                ) : (
-                  <AlertCircle className="w-3 h-3" />
-                );
-              return (
-                <React.Fragment key={idx}>
-                  <tr
-                    className={`hover:bg-indigo-50 transition-colors ${
-                      newEntries.has(idx) ? "bg-green-100 animate-pulse" : ""
-                    }`}
-                  >
-                    {matchingPrimaryCols.map((col) => (
-                      <td
-                        key={col}
-                        className="px-2 py-2 text-[11px] text-gray-800 whitespace-nowrap"
-                      >
-                        <div
-                          className="max-w-[120px] truncate"
-                          title={getCellValue(row, col)}
-                        >
-                          {col === "RFQ Status" ? (
-                            <div
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${rfqStatusStyles}`}
-                            >
-                              {rfqIcon}
-                              {rfqStats.responded}/{rfqStats.total}
-                            </div>
-                          ) : col === "Whatsapp_Number" ? (
-                            <div className="flex items-center gap-1">
-                              <Phone className="w-3 h-3 text-green-600" />
-                              <span>{getCellValue(row, col) || "—"}</span>
-                            </div>
-                          ) : (
-                            getCellValue(row, col) || "—"
-                          )}
-                        </div>
-                      </td>
-                    ))}
-                    <td className="px-2 py-2">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <button
-                          onClick={() =>
-                            setExpandedRow(isExpanded ? null : idx)
-                          }
-                          className={`min-w-[100px] px-2 py-1 rounded-lg text-[10px] font-bold transition-all whitespace-nowrap ${
-                            matchingVendors.length > 0
-                              ? "bg-green-600 hover:bg-green-700 text-white shadow-md"
-                              : "bg-gray-300 text-gray-500 cursor-not-allowed"
-                          }`}
-                          disabled={matchingVendors.length === 0}
-                        >
-                          {isExpanded ? "Hide" : "Vendors"} (
-                          {matchingVendors.length})
-                          {console.log("!!!!!!!!!!!", matchingVendors)}
-                        </button>
-                        <button
-                          onClick={() =>
-                            setSelectedBuyer({
-                              customerName: group.customerName,
-                              customerEmail: group.customerEmail,
-                              customerAddress: group.customerAddress,
-                              customerWhatsapp: group.customerWhatsapp,
-                              product: group.productNeeded,
-                              totalQuantity: group.totalQuantity,
-                              createdAt: group.createdAt,
-                              matchingVendors: matchingVendors,
-                            })
-                          }
-                          className="min-w-[100px] px-2 py-1 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-[10px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
-                        >
-                          <Eye className="w-3 h-3" />
-                          Details
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+  // Load more for infinite scroll (6 at a time)
+  const loadMoreCsvData = () => {
+    setCsvDisplayCount(prev => Math.min(prev + 6, originalCsvData.length));
+  };
 
-                  {isExpanded && matchingVendors.length > 0 && (
-                    <tr className="bg-gradient-to-r from-indigo-50 to-blue-50">
-                      <td
-                        colSpan={matchingPrimaryCols.length + 1}
-                        className="px-2 py-3"
-                      >
-                        <div className="bg-white rounded-xl border-2 border-indigo-200 p-3 shadow-lg">
-                          <div className="flex items-center justify-between mb-3">
-                            <h4 className="text-xs font-bold text-indigo-800 flex items-center">
-                              <Package className="w-3 h-3 mr-2" />
-                              Matched Product-Vendor Items (
-                              {matchingVendors.length}) -
-                              <span
-                                className={`ml-2 px-2 py-0.5 rounded-full text-[10px] ${rfqStatusStyles}`}
-                              >
-                                {rfqIcon} Responses: {rfqStats.responded}/
-                                {rfqStats.total}
-                              </span>
-                            </h4>
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => {
-                                  const selectedList = matchingVendors.filter(
-                                    (_, vIdx) =>
-                                      selectedVendorsForRow.includes(vIdx)
-                                  );
-                                  sendSelectedRFQ(selectedList);
-                                }}
-                                disabled={selectedVendorsForRow.length === 0}
-                                className={`px-3 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-md ${
-                                  selectedVendorsForRow.length === 0
-                                    ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                                    : "bg-blue-600 text-white hover:bg-blue-700"
-                                }`}
-                              >
-                                <Mail className="w-3 h-3" />
-                                Send Selected ({selectedVendorsForRow.length})
-                              </button>
-                              <button
-                                onClick={() => sendAllRFQ(matchingVendors)}
-                                className="px-3 py-1 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-[10px] font-bold flex items-center gap-1 shadow-md"
-                              >
-                                <Mail className="w-3 h-3" />
-                                Send All RFQ
-                              </button>
-                            </div>
-                          </div>
-                          <div className="space-y-2 max-h-[500px] overflow-y-auto">
-                            {matchingVendors.map((vendor, vIdx) => {
-                              const isSelected =
-                                selectedVendorsForRow.includes(vIdx);
+  const loadMoreValidEmails = () => {
+    setValidEmailsDisplayCount(prev => Math.min(prev + 6, validEmails.length));
+  };
 
-                              // ✅ FIXED: Get real vendor response from API using correct matching
-                              const vendorResponse = vendorResponses.find(
-                                (r) =>
-                                  r.matchId === vendor.matchId &&
-                                  r.vendorItemId === vendor.id
-                              );
+  // Scroll to Valid Emails Table
+  const scrollToValidEmails = () => {
+    validEmailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-                              return (
-                                <VendorRow
-                                  key={`${vendor.matchId}-${vendor.id}-${vIdx}`}
-                                  vendor={vendor}
-                                  onSendRFQ={sendRFQ}
-                                  rfqStatus={rfqStatus}
-                                  onViewResponse={handleViewVendorResponse}
-                                  isSelected={isSelected}
-                                  vendorResponse={vendorResponse}
-                                  onToggleSelect={() => {
-                                    setSelectedVendors((prev) => {
-                                      const current = prev[rowKey] || [];
-                                      const updated = isSelected
-                                        ? current.filter((i) => i !== vIdx)
-                                        : [...current, vIdx];
-                                      return { ...prev, [rowKey]: updated };
-                                    });
-                                  }}
-                                />
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+  // Scroll to CSV Data Table
+  const scrollToCsvData = () => {
+    csvDataRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-        {filteredMatching.length === 0 && (
-          <div className="text-center py-16">
-            <Package className="w-20 h-20 text-indigo-200 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-gray-400 mb-2">
-              No Data Found
-            </h3>
-            <p className="text-gray-500">
-              Try clearing filters or check the API connection.
-            </p>
+  // Stats calculation
+  const stats = {
+    total: originalCsvData.length,
+    valid: validEmails.length,
+    sent: validEmails.filter(e => e.status === 'sent').length,
+    failed: validEmails.filter(e => e.status === 'failed').length
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 overflow-x-hidden">
+      {/* Custom Scrollbar Styles */}
+      <style jsx>{`
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+          width: 12px;
+          height: 12px;
+        }
+        
+        ::-webkit-scrollbar-track {
+          background: linear-gradient(180deg, #e0e7ff 0%, #ddd6fe 100%);
+          border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+          background: linear-gradient(180deg, #6366f1 0%, #8b5cf6 100%);
+          border-radius: 10px;
+          border: 2px solid #e0e7ff;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+          background: linear-gradient(180deg, #4f46e5 0%, #7c3aed 100%);
+        }
+        
+        /* Smooth Scroll */
+        html {
+          scroll-behavior: smooth;
+        }
+        
+        /* Table Scrollbar */
+        .table-container::-webkit-scrollbar {
+          height: 8px;
+        }
+        
+        .table-container::-webkit-scrollbar-track {
+          background: #f1f5f9;
+          border-radius: 10px;
+        }
+        
+        .table-container::-webkit-scrollbar-thumb {
+          background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%);
+          border-radius: 10px;
+        }
+      `}</style>
+
+      {/* Animated Background Elements */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-0 left-0 w-96 h-96 bg-blue-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob"></div>
+        <div className="absolute top-0 right-0 w-96 h-96 bg-purple-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-2000"></div>
+        <div className="absolute bottom-0 left-1/2 w-96 h-96 bg-indigo-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-4000"></div>
+      </div>
+
+      {/* Alert Container */}
+      <AlertContainer alerts={alerts} />
+
+      <div className="relative z-10 max-w-7xl mx-auto p-4 md:p-6 lg:p-8">
+        {/* Navigation */}
+        <Navigation 
+          onUploadCSV={handleCSVUpload}
+          onOpenMailSelector={() => setShowMailSelector(true)}
+          onOpenTemplates={() => setShowTemplateModal(true)}
+          hasValidEmails={validEmails.length > 0}
+        />
+
+        {/* Stats */}
+        <StatsGrid stats={stats} onValidEmailsClick={scrollToValidEmails} onTotalEmailsClick={scrollToCsvData} />
+
+        {/* CSV Data Table - STATIC */}
+        {originalCsvData.length > 0 && (
+          <div ref={csvDataRef}>
+            <CSVDataTable 
+              data={originalCsvData.slice(0, csvDisplayCount)}
+              totalCount={originalCsvData.length}
+              displayCount={csvDisplayCount}
+              onLoadMore={loadMoreCsvData}
+              onEmailClick={handleEmailClick}
+            />
+          </div>
+        )}
+
+        {/* Valid Emails Table - DYNAMIC */}
+        {validEmails.length > 0 && (
+          <div ref={validEmailsRef}>
+            <ValidEmailsTable 
+              data={validEmails.slice(0, validEmailsDisplayCount)}
+              totalCount={validEmails.length}
+              displayCount={validEmailsDisplayCount}
+              onLoadMore={loadMoreValidEmails}
+            />
           </div>
         )}
       </div>
-    );
-  }
-);
 
-const VendorResponseModal = React.memo(
-  ({ isOpen, onClose, vendorData, matchData }) => {
-    const [offerPrice, setOfferPrice] = useState("");
-    const [sendingOffer, setSendingOffer] = useState(false);
+      {/* Mail Selector Modal */}
+      {showMailSelector && (
+        <MailSelectorModal
+          validEmails={validEmails}
+          selectedDate={selectedDate}
+          setSelectedDate={setSelectedDate}
+          selectedCount={selectedCount}
+          setSelectedCount={setSelectedCount}
+          selectedTemplate={selectedTemplate}
+          currentMonth={currentMonth}
+          setCurrentMonth={setCurrentMonth}
+          onClose={() => setShowMailSelector(false)}
+          onSend={handleSendEmails}
+          addAlert={addAlert}
+        />
+      )}
 
-    if (!isOpen) return null;
+      {/* Template Modal */}
+      {showTemplateModal && (
+        <TemplateModal
+          templates={templates}
+          onClose={() => setShowTemplateModal(false)}
+          onSelectTemplate={(template) => {
+            setSelectedTemplate(template);
+            setShowTemplateModal(false);
+            addAlert('success', `Template "${template.name}" selected!`);
+          }}
+          onCreateNew={() => {
+            setShowTemplateModal(false);
+            setShowCreateTemplate(true);
+          }}
+        />
+      )}
 
-    // ✅ FIXED: Using real API response data with exact column names from RFQ API
-    const hasResponse =
-      vendorData &&
-      (vendorData.status === "YES" ||
-        vendorData.status === "1" ||
-        vendorData.status === "0" ||
-        vendorData.status === "NO" ||
-        vendorData.bestPrice !== null ||
-        vendorData.responseReceivedAt !== null);
+      {/* Create Template Modal */}
+      {showCreateTemplate && (
+        <CreateTemplateModal
+          onClose={() => setShowCreateTemplate(false)}
+          onSave={(template) => {
+            setTemplates([...templates, { ...template, id: templates.length + 1 }]);
+            setShowCreateTemplate(false);
+            addAlert('success', 'Template created successfully!');
+          }}
+        />
+      )}
 
-    const isAvailable =
-      vendorData && (vendorData.status === "YES" || vendorData.status === "1");
+      {/* Email Detail Modal */}
+      {showEmailDetail && selectedEmailDetail && (
+        <EmailDetailModal
+          email={selectedEmailDetail}
+          onClose={() => {
+            setShowEmailDetail(false);
+            setSelectedEmailDetail(null);
+          }}
+        />
+      )}
 
-    // ✅ FIXED: Map to exact API columns with fallback to matchData
-    const rfqId = safeValue(vendorData?.rfqId);
-    const matchId =
-      safeValue(vendorData?.matchId) !== "—"
-        ? safeValue(vendorData?.matchId)
-        : safeValue(matchData?.matchID);
-    const vendorItemId =
-      safeValue(vendorData?.vendorItemId) !== "—"
-        ? safeValue(vendorData?.vendorItemId)
-        : safeValue(matchData?.vendorItemId);
-    const vendorName =
-      safeValue(vendorData?.vendorName) !== "—"
-        ? safeValue(vendorData?.vendorName)
-        : safeValue(matchData?.vendorName);
-    const vendorContact =
-      safeValue(vendorData?.vendorContact) !== "—"
-        ? safeValue(vendorData?.vendorContact)
-        : safeValue(matchData?.vendorContact);
-    const productReq =
-      safeValue(vendorData?.ProductReq) !== "—"
-        ? safeValue(vendorData?.ProductReq)
-        : safeValue(matchData?.product_req);
-    const status = safeValue(vendorData?.status);
-    const statusText =
-      safeValue(vendorData?.statusText) ||
-      (hasResponse
-        ? isAvailable
-          ? "Available"
-          : "Not Available"
-        : "Pending Response");
-    const currentAvailability = safeValue(vendorData?.currentAvailability);
-    const location = safeValue(vendorData?.location);
-    const quantity = safeValue(vendorData?.quantity);
-    const bestPrice = safeValue(vendorData?.bestPrice);
-    const rfqSentAt = vendorData?.rfqSentAt
-      ? new Date(vendorData.rfqSentAt).toLocaleString()
-      : "—";
-    const responseReceivedAt = vendorData?.responseReceivedAt
-      ? new Date(vendorData.responseReceivedAt).toLocaleString()
-      : "—";
-
-    const handleSendOffer = async () => {
-      if (!offerPrice || offerPrice <= 0) {
-        alert("⚠️ Please enter a valid price!");
-        return;
-      }
-
-      if (!matchData?.customerWhatsapp || matchData.customerWhatsapp === "—") {
-        alert("⚠️ Customer WhatsApp number not available!");
-        return;
-      }
-
-      const confirmMsg = `Send offer to customer?\n\nCustomer: ${matchData.customerName}\nProduct: ${productReq}\nOffer Price: ₹${offerPrice}\nVendor Price: ₹${bestPrice}`;
-
-      if (!window.confirm(confirmMsg)) return;
-
-      setSendingOffer(true);
-
-      try {
-        const response = await fetch(CONFIG.N8N_CUSTOMER_OFFER_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            matchID: matchId,
-            customerName: matchData.customerName,
-            customerWhatsapp: matchData.customerWhatsapp,
-            customerEmail: matchData.customerEmail,
-            product: productReq,
-            quantity: matchData.quantity,
-            vendorName: vendorName,
-            vendorPrice: bestPrice,
-            offerPrice: offerPrice,
-            availableQty: quantity,
-            canDeliver:
-              currentAvailability !== "N/A" && currentAvailability !== "—"
-                ? "YES"
-                : "NO",
-            location: location,
-          }),
-        });
-
-        if (response.ok) {
-          alert(
-            `✅ Offer Sent Successfully!\n\nCustomer: ${matchData.customerName}\nOffer Price: ₹${offerPrice}\nSent to: ${matchData.customerWhatsapp}`
-          );
-          setOfferPrice("");
-          onClose();
-        } else {
-          throw new Error("Failed to send offer");
+      <style jsx>{`
+        @keyframes blob {
+          0%, 100% { transform: translate(0, 0) scale(1); }
+          33% { transform: translate(30px, -50px) scale(1.1); }
+          66% { transform: translate(-20px, 20px) scale(0.9); }
         }
-      } catch (error) {
-        console.error("Error sending offer:", error);
-        alert("❌ Failed to send offer. Please try again.");
-      } finally {
-        setSendingOffer(false);
-      }
-    };
-
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm">
-        <div className="relative max-w-4xl w-full bg-white rounded-2xl shadow-2xl border-2 border-indigo-200 overflow-hidden max-h-[90vh] flex flex-col">
-          <div className="sticky top-0 z-10 flex items-center justify-between p-4 md:p-6 bg-gradient-to-r from-indigo-500 to-indigo-600 text-white">
-            <div className="flex items-center">
-              <div className="w-10 h-10 bg-white bg-opacity-20 rounded-lg flex items-center justify-center mr-3">
-                <Package className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-lg md:text-xl font-bold">
-                  Vendor Response Details
-                </h3>
-                <p className="text-xs text-indigo-100">{vendorName}</p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-lg hover:bg-white hover:bg-opacity-20 transition-all"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 md:p-6">
-            {/* RFQ Request Details */}
-            <div className="mb-6 p-4 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl border-2 border-indigo-200">
-              <h4 className="text-sm font-bold text-indigo-800 mb-3 flex items-center">
-                <Mail className="w-4 h-4 mr-2" />
-                RFQ Request Details
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
-                {rfqId !== "—" && (
-                  <div>
-                    <span className="text-xs text-gray-600 block mb-1">
-                      RFQ ID
-                    </span>
-                    <span className="font-semibold text-gray-900">{rfqId}</span>
-                  </div>
-                )}
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Match ID
-                  </span>
-                  <span className="font-semibold text-gray-900">{matchId}</span>
-                </div>
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Vendor Item ID
-                  </span>
-                  <span className="font-semibold text-indigo-600">
-                    {vendorItemId}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Customer
-                  </span>
-                  <span className="font-semibold text-gray-900">
-                    {safeValue(matchData?.customerName)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Product Required
-                  </span>
-                  <span className="font-semibold text-gray-900">
-                    {productReq}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Quantity Needed
-                  </span>
-                  <span className="font-semibold text-gray-900">
-                    {safeValue(matchData?.quantity)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-xs text-gray-600 block mb-1">
-                    Vendor Name
-                  </span>
-                  <span className="font-semibold text-gray-900">
-                    {vendorName}
-                  </span>
-                </div>
-                {vendorContact !== "—" && (
-                  <div>
-                    <span className="text-xs text-gray-600 block mb-1">
-                      Vendor Contact
-                    </span>
-                    <span className="font-semibold text-gray-900">
-                      {vendorContact}
-                    </span>
-                  </div>
-                )}
-                {rfqSentAt !== "—" && (
-                  <div>
-                    <span className="text-xs text-gray-600 block mb-1">
-                      RFQ Sent At
-                    </span>
-                    <span className="font-semibold text-gray-900 text-xs">
-                      {rfqSentAt}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {hasResponse ? (
-              <div className="space-y-4">
-                {/* Response Status Card */}
-                <div
-                  className={`p-4 rounded-xl border-2 ${
-                    isAvailable
-                      ? "bg-green-50 border-green-300"
-                      : "bg-red-50 border-red-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center">
-                      {isAvailable ? (
-                        <CheckCircle className="w-5 h-5 text-green-600 mr-2" />
-                      ) : (
-                        <AlertCircle className="w-5 h-5 text-red-600 mr-2" />
-                      )}
-                      <span
-                        className={`font-bold text-sm ${
-                          isAvailable ? "text-green-700" : "text-red-700"
-                        }`}
-                      >
-                        {statusText}
-                      </span>
-                    </div>
-                    <span className="text-xs text-gray-600">
-                      {responseReceivedAt}
-                    </span>
-                  </div>
-
-                  {isAvailable && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                      <div className="p-3 bg-white rounded-lg border border-gray-200">
-                        <div className="text-xs text-gray-600 mb-1">
-                          Vendor Price
-                        </div>
-                        <div className="text-xl font-bold text-green-600">
-                          {bestPrice !== "—" ? `₹${bestPrice}` : "—"}
-                        </div>
-                      </div>
-                      <div className="p-3 bg-white rounded-lg border border-gray-200">
-                        <div className="text-xs text-gray-600 mb-1">
-                          Available Quantity
-                        </div>
-                        <div className="text-xl font-bold text-indigo-600">
-                          {quantity}
-                        </div>
-                      </div>
-                      <div className="p-3 bg-white rounded-lg border border-gray-200">
-                        <div className="text-xs text-gray-600 mb-1">
-                          Availability
-                        </div>
-                        <div className="text-sm font-bold text-gray-700">
-                          {currentAvailability}
-                        </div>
-                      </div>
-                      <div className="p-3 bg-white rounded-lg border border-gray-200">
-                        <div className="text-xs text-gray-600 mb-1">
-                          Location
-                        </div>
-                        <div className="text-base font-bold text-gray-700">
-                          {location}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {!isAvailable && hasResponse && (
-                    <div className="mt-3 p-3 bg-white rounded-lg border border-red-200">
-                      <p className="text-sm text-red-700 font-semibold">
-                        Product is currently not available from this vendor.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Response Metadata */}
-                <div className="p-4 bg-gray-50 rounded-xl border border-gray-200">
-                  <h4 className="text-sm font-bold text-gray-800 mb-3">
-                    Response Information
-                  </h4>
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    {status !== "—" && (
-                      <div className="flex justify-between">
-                        <span className="text-gray-600">Status:</span>
-                        <span
-                          className={`font-semibold ${
-                            isAvailable ? "text-green-600" : "text-red-600"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </div>
-                    )}
-
-                    {rfqId !== "—" && (
-                      <div className="flex justify-between">
-                        <span className="text-gray-600">RFQ ID:</span>
-                        <span className="font-semibold text-gray-900">
-                          {rfqId}
-                        </span>
-                      </div>
-                    )}
-                    {responseReceivedAt !== "—" && (
-                      <div className="flex justify-between">
-                        <span className="text-gray-600">Response Time:</span>
-                        <span className="font-semibold text-gray-900 text-xs">
-                          {responseReceivedAt}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Send Offer Section - Only for available products */}
-                {/* {isAvailable && bestPrice !== '—' && (
-                <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl border-2 border-indigo-200">
-                  <h4 className="text-sm font-bold text-indigo-800 mb-3 flex items-center">
-                    <DollarSign className="w-4 h-4 mr-2" />
-                    Send Offer to Customer
-                  </h4>
-                  <div className="bg-white p-4 rounded-lg border border-orange-200 mb-3">
-                    <div className="grid grid-cols-2 gap-3 text-xs mb-3">
-                      <div>
-                        <span className="text-gray-600">Vendor Price:</span>
-                        <span className="ml-2 font-bold text-green-600">₹{bestPrice}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-600">Available Qty:</span>
-                        <span className="ml-2 font-bold text-indigo-600">{quantity}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-600">Customer:</span>
-                        <span className="ml-2 font-bold text-gray-900">{safeValue(matchData?.customerName)}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-600">Location:</span>
-                        <span className="ml-2 font-bold text-gray-900">{location}</span>
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="block text-xs font-bold text-gray-700">
-                        Enter Your Offer Price (₹)
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-bold">₹</span>
-                        <input
-                          type="number"
-                          value={offerPrice}
-                          onChange={(e) => setOfferPrice(e.target.value)}
-                          placeholder="Enter price..."
-                          className="w-full pl-8 pr-4 py-2 border-2 border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 outline-none text-sm font-semibold"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={handleSendOffer}
-                    disabled={sendingOffer || !offerPrice}
-                    className={`w-full py-3 rounded-lg font-bold text-sm flex items-center justify-center gap-2 transition-all ${sendingOffer || !offerPrice
-                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                        : 'bg-gradient-to-r from-indigo-500 to-indigo-600 text-white hover:from-indigo-600 hover:to-indigo-700 shadow-lg hover:shadow-xl transform hover:scale-105'
-                      }`}
-                  >
-                    {sendingOffer ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        Sending Offer...
-                      </>
-                    ) : (
-                      <>
-                        <Send className="w-4 h-4" />
-                        Send Offer to Customer via WhatsApp
-                      </>
-                    )}
-                  </button>
-                  <p className="text-xs text-indigo-800 mt-2 text-center">
-                    Offer will be sent to: {safeValue(matchData?.customerWhatsapp)}
-                  </p>
-                </div>
-              )} */}
-              </div>
-            ) : (
-              <div className="p-8 text-center bg-gray-50 rounded-xl border-2 border-dashed border-gray-300">
-                <Clock className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-                <h4 className="text-lg font-bold text-gray-700 mb-2">
-                  Awaiting Vendor Response
-                </h4>
-                {rfqSentAt !== "—" && (
-                  <p className="text-sm text-gray-600 mb-2">
-                    RFQ sent at: {rfqSentAt}
-                  </p>
-                )}
-                <p className="text-sm text-gray-600">
-                  The vendor has been notified via WhatsApp. Response will
-                  appear here once received.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="sticky bottom-0 p-4 bg-gray-50 border-t border-gray-200 flex justify-end gap-3">
-            <button
-              onClick={onClose}
-              className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-semibold text-sm transition-all"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-);
-
-const CustomerDetailsModal = React.memo(
-  ({ selectedBuyer, onClose, onSendAllRFQ }) => {
-    if (!selectedBuyer) return null;
-
-    const {
-      customerName,
-      customerWhatsapp,
-      customerEmail,
-      product,
-      totalQuantity,
-      createdAt,
-      matchingVendors,
-    } = selectedBuyer;
-
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm">
-        <div className="relative max-w-4xl w-full bg-white rounded-2xl shadow-2xl border-2 border-indigo-200 overflow-hidden max-h-[90vh] flex flex-col">
-          <div className="sticky top-0 flex items-center justify-between p-4 md:p-6 bg-gradient-to-r from-indigo-500 to-indigo-600 text-white">
-            <div className="flex items-center">
-              <div className="w-10 h-10 bg-white bg-opacity-20 rounded-lg flex items-center justify-center mr-3">
-                <User className="w-5 h-5" />
-              </div>
-              <h3 className="text-lg md:text-xl font-bold">
-                Customer Request Details
-              </h3>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-lg hover:bg-white hover:bg-opacity-20"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 md:p-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
-                <div className="text-xs text-indigo-700 font-bold mb-2">
-                  Date & Time
-                </div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {safeValue(createdAt)}
-                </div>
-              </div>
-              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
-                <div className="text-xs text-indigo-700 font-bold mb-2">
-                  Customer Name
-                </div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {safeValue(customerName)}
-                </div>
-              </div>
-              <div className="p-4 bg-green-50 rounded-xl border-2 border-green-300">
-                <div className="text-xs text-green-700 font-bold mb-2 flex items-center">
-                  <Phone className="w-3 h-3 mr-1" />
-                  WhatsApp Number
-                </div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {safeValue(customerWhatsapp)}
-                </div>
-              </div>
-              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
-                <div className="text-xs text-indigo-700 font-bold mb-2">
-                  Email
-                </div>
-                <div className="text-sm font-semibold text-gray-900 break-all">
-                  {safeValue(customerEmail)}
-                </div>
-              </div>
-              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200 md:col-span-2">
-                <div className="text-xs text-indigo-700 font-bold mb-2">
-                  Product Needed (Product_Req)
-                </div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {safeValue(product)}
-                </div>
-              </div>
-              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
-                <div className="text-xs text-indigo-700 font-bold mb-2">
-                  Total Quantity Needed
-                </div>
-                <div className="text-sm font-semibold text-gray-900">
-                  {safeValue(totalQuantity)}
-                </div>
-              </div>
-            </div>
-
-            {matchingVendors && matchingVendors.length > 0 && (
-              <div className="mt-6 p-4 bg-gradient-to-br from-orange-50 to-red-50 rounded-xl border-2 border-orange-200">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h4 className="text-sm font-bold text-orange-800">
-                      Send RFQ to All Vendors
-                    </h4>
-                    <p className="text-xs text-orange-600 mt-1">
-                      {matchingVendors.length} product-vendor match(es)
-                      available
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      onSendAllRFQ(matchingVendors);
-                      onClose();
-                    }}
-                    className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-bold flex items-center gap-2 shadow-lg"
-                  >
-                    <Mail className="w-4 h-4" />
-                    Send All RFQ
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="sticky bottom-0 p-4 bg-gray-50 border-t flex justify-end gap-3">
-            <button
-              onClick={onClose}
-              className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-semibold text-sm"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-);
-
-// --- Main Component ---
-
-export const MatchingSheet = () => {
-  const [matchingData, setMatchingData] = useState([]);
-  const [loadingMatching, setLoadingMatching] = useState(true);
-  const [matchingError, setMatchingError] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedBuyer, setSelectedBuyer] = useState(null);
-  const [expandedRow, setExpandedRow] = useState(null);
-  const [rfqStatus, setRfqStatus] = useState({});
-  const [newEntries, setNewEntries] = useState(new Set());
-  const [vendorResponseModal, setVendorResponseModal] = useState({
-    isOpen: false,
-    data: null,
-    matchData: null,
-  });
-  const [selectedVendors, setSelectedVendors] = useState({});
-  const [vendorResponses, setVendorResponses] = useState([]);
-
-  // ✅ FIXED: Fetch Vendor Responses from API with proper data extraction
-  const fetchVendorResponses = useCallback(async () => {
-    try {
-      const response = await fetch(
-        "https://opt2dealapi.opt2deal.com/api/rfq/all",
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            "ngrok-skip-browser-warning": "true",
-          },
+        .animate-blob {
+          animation: blob 7s infinite;
         }
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to fetch vendor responses");
-      }
-
-      const result = await response.json();
-
-      // ✅ FIXED: Extract data array from API response
-      const responsesData = result?.data || [];
-
-      console.log("✅ Fetched Vendor Responses:", responsesData);
-
-      setVendorResponses(responsesData);
-    } catch (err) {
-      console.error("❌ Error fetching vendor responses:", err);
-    }
-  }, []);
-
-  // Data Fetching
-  const fetchMatchingData = useCallback(async () => {
-    if (!CONFIG.MATCHING_API_URL) {
-      setMatchingError("Configuration Error: MATCHING_API_URL not set");
-      setLoadingMatching(false);
-      return;
-    }
-
-    setLoadingMatching(true);
-    setMatchingError("");
-
-    try {
-      const response = await fetch(CONFIG.MATCHING_API_URL, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "ngrok-skip-browser-warning": "true",
-        },
-      });
-
-      // console.log("@@@@@@@@@@@@@", response);
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Failed to fetch data: ${response.status} ${response.statusText}. Response: ${errorText}`
-        );
-      }
-
-      const data = await response.json();
-      const newMatchingData = data?.data || data || [];
-
-      const reversedData = newMatchingData;
-
-      if (
-        matchingData.length > 0 &&
-        reversedData.length > matchingData.length
-      ) {
-        const newCount = reversedData.length - matchingData.length;
-        const newIds = new Set();
-        for (let i = 0; i < newCount; i++) {
-          newIds.add(i);
+        .animation-delay-2000 {
+          animation-delay: 2s;
         }
-        setNewEntries(newIds);
-        setTimeout(() => setNewEntries(new Set()), 5000);
-      }
-
-      setMatchingData(reversedData);
-      setLoadingMatching(false);
-    } catch (err) {
-      console.error(err);
-      setMatchingError(
-        "Failed to load data. Ensure API is running and URL is correct. Error: " +
-          err.message
-      );
-      setLoadingMatching(false);
-    }
-  }, [matchingData.length]);
-
-  useEffect(() => {
-    fetchMatchingData();
-    fetchVendorResponses();
-
-    const interval = setInterval(() => {
-      fetchMatchingData();
-      fetchVendorResponses();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, [fetchMatchingData, fetchVendorResponses]);
-
-  // --- RFQ Logic ---
-  const sendRFQ = async (vendor, rfqKey) => {
-    if (!CONFIG.N8N_WEBHOOK_URL) {
-      alert("⚠️ Configuration Error: Webhook URL not configured!");
-      return;
-    }
-
-    const vendorContact = safeValue(vendor.Potential_Buyer_1_Contact_Details);
-    if (vendorContact === "—" || vendorContact === "Null") {
-      alert("⚠️ Vendor contact number not available!");
-      return;
-    }
-
-    const vendorItemId = safeValue(vendor.id);
-    if (vendorItemId === "—" || vendorItemId === "Null") {
-      alert("⚠️ Vendor Item ID not available!");
-      return;
-    }
-
-    setRfqStatus((prev) => ({ ...prev, [rfqKey]: "sending" }));
-
-    try {
-      const response = await fetch(CONFIG.N8N_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          matchID: vendor.matchId,
-          customerId: vendor.customerId,
-          customerName: vendor.customerName,
-          customerEmail: vendor.customerEmail,
-          customerWhatsapp: vendor.customerWhatsapp,
-          productType: vendor.productNeeded,
-          quantity: vendor.totalQuantity,
-          vendorItemId: vendorItemId,
-          vendorContact: vendorContact,
-          vendorEmail: safeValue(vendor.Potential_Buyer_1_Email),
-          vendorName: safeValue(vendor.Potential_Buyer_1),
-          itemDescription: safeValue(vendor.Item_Description),
-          availableQty: safeValue(vendor.Quantity),
-          price: safeValue(vendor.Unit_Price),
-        }),
-      });
-
-      if (response.ok) {
-        setRfqStatus((prev) => ({ ...prev, [rfqKey]: "sent" }));
-        alert(
-          `✅ RFQ Sent Successfully!\n\nMatch ID: ${vendor.matchId}\nVendor Item ID: ${vendorItemId}\nTo: ${vendor.Potential_Buyer_1}\nContact: ${vendorContact}\n\nProduct: ${vendor.Item_Description}\nQuantity: ${vendor.Quantity}`
-        );
-
-        setTimeout(() => {
-          setRfqStatus((prev) => ({ ...prev, [rfqKey]: null }));
-          fetchVendorResponses();
-        }, 3000);
-      } else {
-        throw new Error("Failed to send RFQ");
-      }
-    } catch (error) {
-      console.error("Error sending RFQ:", error);
-      alert("❌ Failed to send RFQ. Please try again.");
-      setRfqStatus((prev) => ({ ...prev, [rfqKey]: null }));
-    }
-  };
-
-  const sendAllRFQ = async (vendors) => {
-    if (!CONFIG.N8N_WEBHOOK_URL) {
-      alert("⚠️ Configuration Error: Webhook URL not configured!");
-      return;
-    }
-
-    if (vendors.length === 0) {
-      alert("⚠️ No vendors found!");
-      return;
-    }
-
-    const firstVendor = vendors[0];
-    const confirmMsg = `Send RFQ to ${vendors.length} vendor(s)?\n\nCustomer: ${firstVendor.customerName}\nProduct: ${firstVendor.productNeeded}\nTotal Qty: ${firstVendor.totalQuantity}`;
-    if (!window.confirm(confirmMsg)) return;
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const vendor of vendors) {
-      const vendorContact = safeValue(vendor.Potential_Buyer_1_Contact_Details);
-      const vendorItemId = safeValue(vendor.id);
-
-      if (
-        vendorContact === "—" ||
-        vendorContact === "Null" ||
-        vendorItemId === "—" ||
-        vendorItemId === "Null"
-      ) {
-        failCount++;
-        continue;
-      }
-
-      const rfqKey = `${vendor.matchId}-${vendor.id}`;
-      setRfqStatus((prev) => ({ ...prev, [rfqKey]: "sending" }));
-
-      try {
-        const response = await fetch(CONFIG.N8N_WEBHOOK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            matchID: vendor.matchId,
-            customerId: vendor.customerId,
-            customerName: vendor.customerName,
-            customerEmail: vendor.customerEmail,
-            customerWhatsapp: vendor.customerWhatsapp,
-            productType: vendor.productNeeded,
-            quantity: vendor.totalQuantity,
-            vendorItemId: vendorItemId,
-            vendorContact: vendorContact,
-            vendorEmail: safeValue(vendor.Potential_Buyer_1_Email),
-            vendorName: safeValue(vendor.Potential_Buyer_1),
-            itemDescription: safeValue(vendor.Item_Description),
-            availableQty: safeValue(vendor.Quantity),
-            price: safeValue(vendor.Unit_Price),
-          }),
-        });
-
-        if (response.ok) {
-          successCount++;
-          setRfqStatus((prev) => ({ ...prev, [rfqKey]: "sent" }));
-        } else {
-          failCount++;
-          setRfqStatus((prev) => ({ ...prev, [rfqKey]: null }));
+        .animation-delay-4000 {
+          animation-delay: 4s;
         }
-      } catch (error) {
-        console.error("Error sending RFQ to:", vendor.Potential_Buyer_1, error);
-        failCount++;
-        setRfqStatus((prev) => ({ ...prev, [rfqKey]: null }));
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-
-    alert(
-      `✅ RFQ Sending Complete!\n\n👍 Success: ${successCount}\n👎 Failed: ${failCount}`
-    );
-    setTimeout(() => {
-      setRfqStatus({});
-      fetchVendorResponses();
-    }, 3000);
-  };
-
-  const sendSelectedRFQ = async (vendors) => {
-    await sendAllRFQ(vendors);
-    setSelectedVendors({});
-  };
-
-  const handleViewVendorResponse = useCallback((vendor, vendorResponse) => {
-    const matchData = {
-      vendorName: safeValue(vendor.Potential_Buyer_1),
-      vendorItemId: safeValue(vendor.id),
-      product_req: safeValue(vendor.productNeeded),
-      model: safeValue(vendor.Item_Description),
-      quantity: safeValue(vendor.totalQuantity),
-      vendorContact: safeValue(vendor.Potential_Buyer_1_Contact_Details),
-      matchID: safeValue(vendor.matchId),
-      customerName: safeValue(vendor.customerName),
-      customerEmail: safeValue(vendor.customerEmail),
-      customerWhatsapp: safeValue(vendor.customerWhatsapp),
-    };
-
-    setVendorResponseModal({
-      isOpen: true,
-      data: vendorResponse || null,
-      matchData: matchData,
-    });
-  }, []);
-
-  // Grouping and Filtering
-  const groupedMatchingData = useMemo(() => {
-    console.log("Grouping matching data@@@@@@@@", matchingData);
-    return matchingData.map((request) => {
-      const customerName = safeValue(request.customerName);
-      const customerWhatsapp = safeValue(request.customerNumber);
-      const productNeeded = safeValue(request.product_req) || "N/A";
-      const totalQuantity = safeValue(request.qty);
-
-      const vendors = (request.products || []).map((productMatch) => ({
-        ...productMatch,
-        matchId: request.matchId,
-        customerId: request.customerId,
-        customerName: customerName,
-        customerEmail: safeValue(request.customerEmail),
-        customerWhatsapp: customerWhatsapp,
-        productNeeded: productNeeded,
-        totalQuantity: totalQuantity,
-      }));
-
-      return {
-        mainRow: {
-          Match_ID: safeValue(request.matchId),
-          Customer_Name: customerName,
-          Whatsapp_Number: customerWhatsapp,
-          Product_Needed: productNeeded,
-          Qty_Needed: totalQuantity,
-          "RFQ Status": "0/0",
-        },
-        vendors: vendors,
-        customerName: customerName,
-        customerEmail: safeValue(request.customerEmail),
-        customerWhatsapp: customerWhatsapp,
-        productNeeded: productNeeded,
-        totalQuantity: totalQuantity,
-        createdAt: safeValue(request.createdAt),
-      };
-    });
-  }, [matchingData]);
-
-  const filteredMatching = useMemo(
-    () =>
-      groupedMatchingData.filter(
-        (item) =>
-          (item.customerName || "")
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase()) ||
-          (item.productNeeded || "")
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase()) ||
-          (item.mainRow.Match_ID || "")
-            .toString()
-            .includes(searchTerm.toLowerCase()) ||
-          item.vendors.some((v) =>
-            (v.Potential_Buyer_1 || "")
-              .toLowerCase()
-              .includes(searchTerm.toLowerCase())
-          )
-      ),
-    [groupedMatchingData, searchTerm]
+        
+        @keyframes slideDown {
+          from {
+            opacity: 0;
+            transform: translateY(-20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        .animate-slideDown {
+          animation: slideDown 0.5s ease-out;
+        }
+        
+        @keyframes fadeInUp {
+          from {
+            opacity: 0;
+            transform: translateY(20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        .animate-fadeInUp {
+          animation: fadeInUp 0.5s ease-out forwards;
+        }
+        
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        .animate-fadeIn {
+          animation: fadeIn 0.3s ease-out;
+        }
+        
+        @keyframes scaleIn {
+          from {
+            opacity: 0;
+            transform: scale(0.95);
+          }
+          to {
+            opacity: 1;
+            transform: scale(1);
+          }
+        }
+        .animate-scaleIn {
+          animation: scaleIn 0.3s ease-out;
+        }
+        
+        @keyframes slideInRight {
+          from {
+            opacity: 0;
+            transform: translateX(50px);
+          }
+          to {
+            opacity: 1;
+            transform: translateX(0);
+          }
+        }
+        .animate-slideInRight {
+          animation: slideInRight 0.4s ease-out;
+        }
+        
+        .smooth-scroll {
+          scroll-behavior: smooth;
+        }
+        
+        .smooth-scroll::-webkit-scrollbar {
+          width: 8px;
+        }
+        
+        .smooth-scroll::-webkit-scrollbar-track {
+          background: #f1f5f9;
+          border-radius: 10px;
+        }
+        
+        .smooth-scroll::-webkit-scrollbar-thumb {
+          background: linear-gradient(180deg, #3b82f6 0%, #8b5cf6 100%);
+          border-radius: 10px;
+        }
+        
+        .smooth-scroll::-webkit-scrollbar-thumb:hover {
+          background: linear-gradient(180deg, #2563eb 0%, #7c3aed 100%);
+        }
+      `}</style>
+    </div>
   );
+}
 
-  // ✅ FIXED: getRFQStatusForGroup with proper status checking
-  const getRFQStatusForGroup = useCallback((vendors, responses) => {
-    const totalVendors = vendors.length;
-    const respondedVendors = vendors.filter((v) => {
-      const response = responses.find(
-        (r) => r.matchId === v.matchId && r.vendorItemId === v.id
-      );
-      return (
-        response &&
-        (response.status === "YES" ||
-          response.status === "1" ||
-          response.status === "0" ||
-          response.status === "NO" ||
-          response.bestPrice !== null ||
-          response.responseReceivedAt !== null)
-      );
-    }).length;
-    return { total: totalVendors, responded: respondedVendors };
-  }, []);
+// Navigation Component
+function Navigation({ onUploadCSV, onOpenMailSelector, onOpenTemplates, hasValidEmails }) {
+  return (
+    <nav className="bg-white/80 backdrop-blur-xl rounded-2xl shadow-xl border border-white/20 p-6 mb-8 animate-slideDown">
+      <div className="flex flex-col lg:flex-row justify-between items-center gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
+            <Mail className="w-7 h-7 text-white" />
+          </div>
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 via-purple-600 to-indigo-600 bg-clip-text text-transparent">
+            Bulk Email CRM
+          </h1>
+        </div>
+        
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={onOpenMailSelector}
+            disabled={!hasValidEmails}
+            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Calendar className="w-5 h-5" />
+            Mail Selector
+          </button>
+          
+          <label className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-purple-500 to-purple-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 cursor-pointer">
+            <Upload className="w-5 h-5" />
+            Upload CSV
+            <input type="file" accept=".csv" onChange={onUploadCSV} className="hidden" />
+          </label>
+          
+          <button
+            onClick={onOpenTemplates}
+            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-indigo-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <FileText className="w-5 h-5" />
+            Templates
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
+}
 
-  const matchingPrimaryCols = [
-    "Match_ID",
-    "Customer_Name",
-    "Whatsapp_Number",
-    "Product_Needed",
-    "Qty_Needed",
-    "RFQ Status",
+// Stats Grid Component
+function StatsGrid({ stats, onValidEmailsClick, onTotalEmailsClick }) {
+  const statCards = [
+    { 
+      label: 'Total Emails', 
+      value: stats.total, 
+      color: 'from-blue-500 to-blue-600', 
+      icon: Mail,
+      onClick: onTotalEmailsClick,
+      clickable: stats.total > 0
+    },
+    { 
+      label: 'Valid Emails', 
+      value: stats.valid, 
+      color: 'from-green-500 to-green-600', 
+      icon: CheckCircle,
+      onClick: onValidEmailsClick,
+      clickable: stats.valid > 0
+    },
+    { 
+      label: 'Sent', 
+      value: stats.sent, 
+      color: 'from-purple-500 to-purple-600', 
+      icon: Send,
+      clickable: false
+    },
+    { 
+      label: 'Failed', 
+      value: stats.failed, 
+      color: 'from-red-500 to-red-600', 
+      icon: XCircle,
+      clickable: false
+    },
   ];
 
-  // --- Render Logic ---
-  if (loadingMatching && matchingData.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin h-16 w-16 border-4 border-indigo-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-          <p className="text-indigo-700 text-lg font-medium">
-            Loading Matching Data...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      {statCards.map((stat, index) => (
+        <StatCard key={index} {...stat} index={index} />
+      ))}
+    </div>
+  );
+}
 
-  if (matchingError) {
-    return (
-      <div className="flex-1 p-4 flex items-start justify-center">
-        <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-lg border-2 border-red-200 w-full">
-          <div className="text-center">
-            <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <X className="w-8 h-8 text-red-600" />
-            </div>
-            <h2 className="text-red-600 text-xl font-bold mb-3">
-              Error Loading Matching Data
-            </h2>
-            <p className="text-gray-600 mb-4">{matchingError}</p>
-            <button
-              onClick={fetchMatchingData}
-              className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-medium"
-            >
-              Retry
-            </button>
-          </div>
+// Stat Card Component
+function StatCard({ label, value, color, icon: Icon, index, onClick, clickable }) {
+  return (
+    <div 
+      onClick={clickable ? onClick : undefined}
+      className={`bg-white/80 backdrop-blur-xl rounded-2xl shadow-xl border border-white/20 p-6 transform transition-all duration-300 animate-fadeInUp ${
+        clickable 
+          ? 'hover:scale-105 cursor-pointer hover:shadow-2xl hover:border-blue-300' 
+          : 'hover:scale-105'
+      }`}
+      style={{ animationDelay: `${index * 0.1}s` }}
+    >
+      <div className="flex items-center justify-between mb-4">
+        <div className={`w-12 h-12 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center shadow-lg`}>
+          <Icon className="w-6 h-6 text-white" />
         </div>
+        {clickable && (
+          <span className="text-xs text-blue-500 font-semibold bg-blue-50 px-3 py-1 rounded-full">
+            👆 Click to view
+          </span>
+        )}
       </div>
-    );
-  }
+      <div className={`text-4xl font-bold bg-gradient-to-r ${color} bg-clip-text text-transparent mb-2`}>
+        {value}
+      </div>
+      <div className="text-sm font-semibold text-gray-600 uppercase tracking-wider">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+// CSV Data Table Component - STATIC (Original Data)
+function CSVDataTable({ data, totalCount, displayCount, onLoadMore, onEmailClick }) {
+  return (
+    <div className="bg-white/80 backdrop-blur-xl rounded-2xl shadow-xl border border-white/20 p-6 mb-8 animate-fadeInUp">
+      <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-3">
+        <div className="w-1 h-8 bg-gradient-to-b from-blue-500 to-purple-600 rounded-full"></div>
+        Original CSV Data (Static)
+      </h2>
+      
+      <p className="text-sm text-gray-600 mb-6 bg-blue-50 border border-blue-200 rounded-lg p-3">
+        📋 This table shows original CSV data. Click on any valid email to view details. Initially shows 6 emails, scroll down to load more.
+      </p>
+      
+      <div className="overflow-x-auto rounded-xl border border-gray-200 table-container">
+        <table className="w-full">
+          <thead className="bg-gradient-to-r from-blue-50 to-purple-50 sticky top-0 z-10">
+            <tr>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">S.No</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Email</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Validation</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Original Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-200">
+            {data.map((row) => (
+              <tr 
+                key={row.sno} 
+                onClick={() => row.valid && onEmailClick(row)}
+                className={`transition-colors duration-150 ${
+                  row.valid 
+                    ? 'hover:bg-blue-50/50 cursor-pointer hover:shadow-md' 
+                    : 'hover:bg-red-50/30'
+                }`}
+              >
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{row.sno}</td>
+                <td className={`px-6 py-4 whitespace-nowrap text-sm font-semibold ${row.valid ? 'text-green-600' : 'text-red-600'}`}>
+                  {row.email}
+                  {row.valid && (
+                    <span className="ml-2 text-xs text-blue-500">👆 Click to view</span>
+                  )}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  {row.valid ? (
+                    <span className="flex items-center gap-2 text-green-600 font-semibold">
+                      <CheckCircle className="w-4 h-4" />
+                      Valid
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-2 text-red-600 font-semibold">
+                      <XCircle className="w-4 h-4" />
+                      Invalid
+                    </span>
+                  )}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <StatusBadge status={row.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      
+      {/* Load More Button */}
+      {displayCount < totalCount && (
+        <div className="mt-6 text-center">
+          <button
+            onClick={onLoadMore}
+            className="px-8 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200"
+          >
+            Load More ({displayCount} of {totalCount})
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Valid Emails Table Component - DYNAMIC (Status Updates Here)
+function ValidEmailsTable({ data, totalCount, displayCount, onLoadMore }) {
+  return (
+    <div className="bg-white/80 backdrop-blur-xl rounded-2xl shadow-xl border border-white/20 p-6 animate-fadeInUp" style={{ animationDelay: '0.2s' }}>
+      <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-3">
+        <div className="w-1 h-8 bg-gradient-to-b from-green-500 to-green-600 rounded-full"></div>
+        Valid Working Emails (Dynamic)
+      </h2>
+      
+      <p className="text-sm text-gray-600 mb-6 bg-green-50 border border-green-200 rounded-lg p-3">
+        ✅ This table shows valid emails with real-time status updates. Initially shows 6 emails, scroll down to load more.
+      </p>
+      
+      <div className="overflow-x-auto rounded-xl border border-gray-200 table-container">
+        <table className="w-full">
+          <thead className="bg-gradient-to-r from-green-50 to-emerald-50 sticky top-0 z-10">
+            <tr>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">S.No</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Email</th>
+              <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Current Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-200">
+            {data.map((row, index) => (
+              <tr key={index} className="hover:bg-green-50/50 transition-colors duration-150">
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{index + 1}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-green-600">{row.email}</td>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <StatusBadge status={row.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      
+      {/* Load More Button */}
+      {displayCount < totalCount && (
+        <div className="mt-6 text-center">
+          <button
+            onClick={onLoadMore}
+            className="px-8 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200"
+          >
+            Load More ({displayCount} of {totalCount})
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Status Badge Component
+function StatusBadge({ status }) {
+  const styles = {
+    pending: 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white',
+    sent: 'bg-gradient-to-r from-green-500 to-emerald-600 text-white',
+    failed: 'bg-gradient-to-r from-red-500 to-red-600 text-white',
+    invalid: 'bg-gradient-to-r from-gray-400 to-gray-500 text-white'
+  };
 
   return (
-    <>
-      <div className="p-3 bg-white border-b border-indigo-100">
-        <div className="relative max-w-2xl mx-auto">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-          <input
-            type="text"
-            placeholder="Search by customer name, product, or Match ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 border-2 border-indigo-100 rounded-lg text-sm focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none"
-          />
-        </div>
-      </div>
+    <span className={`px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider shadow-md ${styles[status]}`}>
+      {status}
+    </span>
+  );
+}
 
-      <div className="flex-1 overflow-auto p-3">
-        <div className="bg-white rounded-xl shadow-xl border border-indigo-100 h-full flex flex-col">
-          <div className="bg-gradient-to-r from-indigo-500 to-indigo-600 px-4 py-3 text-white rounded-t-xl">
-            <h2 className="text-base font-bold">Matching Requests Data</h2>
-            <p className="text-indigo-100 text-xs mt-1">
-              {filteredMatching.length} request(s) | View vendors and send RFQ
-              via WhatsApp
-            </p>
+// Mail Selector Modal Component
+function MailSelectorModal({ validEmails, selectedDate, setSelectedDate, selectedCount, setSelectedCount, selectedTemplate, currentMonth, setCurrentMonth, onClose, onSend, addAlert }) {
+  const countOptions = [20, 30, 40, 50, 100];
+
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full my-8 animate-scaleIn">
+        <div className="p-8 max-h-[85vh] overflow-y-auto smooth-scroll">
+          <div className="flex justify-between items-center mb-6 sticky top-0 bg-white pb-4 z-10">
+            <h2 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              Schedule Email Campaign
+            </h2>
+            <button onClick={onClose} className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+              <X className="w-6 h-6 text-gray-600" />
+            </button>
           </div>
 
-          <MatchingTable
-            filteredMatching={filteredMatching}
-            matchingPrimaryCols={matchingPrimaryCols}
-            getRFQStatusForGroup={getRFQStatusForGroup}
-            expandedRow={expandedRow}
-            setExpandedRow={setExpandedRow}
-            setSelectedBuyer={setSelectedBuyer}
-            selectedVendors={selectedVendors}
-            setSelectedVendors={setSelectedVendors}
-            sendRFQ={sendRFQ}
-            sendAllRFQ={sendAllRFQ}
-            sendSelectedRFQ={sendSelectedRFQ}
-            rfqStatus={rfqStatus}
-            handleViewVendorResponse={handleViewVendorResponse}
-            newEntries={newEntries}
-            vendorResponses={vendorResponses}
+          {/* Calendar */}
+          <CalendarPicker 
+            currentMonth={currentMonth}
+            setCurrentMonth={setCurrentMonth}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
           />
+
+          {/* Selected Date Display */}
+          <div className="mb-6">
+            <label className="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wider">Selected Date:</label>
+            <input 
+              type="text" 
+              value={selectedDate ? selectedDate.toDateString() : ''} 
+              readOnly 
+              placeholder="Select a date"
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 font-semibold"
+            />
+          </div>
+
+          {/* Count Selector */}
+          <div className="mb-6">
+            <label className="block text-sm font-bold text-gray-700 mb-3 uppercase tracking-wider">Number of Emails to Send:</label>
+            <div className="flex flex-wrap gap-3">
+              {countOptions.map(count => (
+                <button
+                  key={count}
+                  onClick={() => {
+                    if (count > validEmails.length) {
+                      addAlert('error', `You only have ${validEmails.length} valid emails. Cannot select ${count}.`);
+                    } else {
+                      setSelectedCount(count);
+                      addAlert('success', `Selected ${count} emails to send.`);
+                    }
+                  }}
+                  disabled={count > validEmails.length}
+                  className={`px-6 py-3 rounded-xl font-bold transition-all duration-200 ${
+                    selectedCount === count
+                      ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg scale-105'
+                      : count > validEmails.length
+                      ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Template Status */}
+          {selectedTemplate && (
+            <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-xl">
+              <p className="text-sm font-semibold text-green-800">
+                ✓ Template Selected: <span className="font-bold">{selectedTemplate.name}</span>
+              </p>
+            </div>
+          )}
+
+          <button
+            onClick={onSend}
+            className="w-full py-4 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl font-bold text-lg shadow-xl hover:shadow-2xl transform hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-center gap-3"
+          >
+            <Send className="w-6 h-6" />
+            Send Emails
+          </button>
         </div>
       </div>
-
-      <CustomerDetailsModal
-        selectedBuyer={selectedBuyer}
-        onClose={() => setSelectedBuyer(null)}
-        onSendAllRFQ={sendAllRFQ}
-      />
-
-      <VendorResponseModal
-        isOpen={vendorResponseModal.isOpen}
-        onClose={() =>
-          setVendorResponseModal({ isOpen: false, data: null, matchData: null })
-        }
-        vendorData={vendorResponseModal.data}
-        matchData={vendorResponseModal.matchData}
-      />
-    </>
+    </div>
   );
-};
+}
 
-export default MatchingSheet;
+// Calendar Picker Component
+function CalendarPicker({ currentMonth, setCurrentMonth, selectedDate, setSelectedDate }) {
+  const getDaysInMonth = (date) => {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    
+    return { firstDay, daysInMonth };
+  };
+
+  const { firstDay, daysInMonth } = getDaysInMonth(currentMonth);
+  const today = new Date();
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  return (
+    <div className="mb-6 p-6 bg-gradient-to-br from-blue-50 to-purple-50 rounded-2xl border border-blue-100">
+      <div className="flex justify-between items-center mb-4">
+        <button
+          onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1))}
+          className="w-10 h-10 rounded-xl bg-white shadow-md hover:shadow-lg flex items-center justify-center transition-all"
+        >
+          <ChevronLeft className="w-5 h-5 text-gray-700" />
+        </button>
+        
+        <h3 className="text-xl font-bold text-gray-800">
+          {currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
+        </h3>
+        
+        <button
+          onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1))}
+          className="w-10 h-10 rounded-xl bg-white shadow-md hover:shadow-lg flex items-center justify-center transition-all"
+        >
+          <ChevronRight className="w-5 h-5 text-gray-700" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-2">
+        {days.map(day => (
+          <div key={day} className="text-center text-sm font-bold text-gray-600 py-2">
+            {day}
+          </div>
+        ))}
+        
+        {[...Array(firstDay)].map((_, i) => (
+          <div key={`empty-${i}`} />
+        ))}
+        
+        {[...Array(daysInMonth)].map((_, i) => {
+          const day = i + 1;
+          const date = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day);
+          const isToday = date.toDateString() === today.toDateString();
+          const isSelected = selectedDate && date.toDateString() === selectedDate.toDateString();
+          
+          return (
+            <button
+              key={day}
+              onClick={() => setSelectedDate(date)}
+              className={`aspect-square rounded-xl font-semibold transition-all duration-200 ${
+                isSelected
+                  ? 'bg-gradient-to-br from-blue-500 to-purple-600 text-white shadow-lg scale-110'
+                  : isToday
+                  ? 'bg-white border-2 border-blue-500 text-blue-600 hover:bg-blue-50'
+                  : 'bg-white hover:bg-blue-50 text-gray-700'
+              }`}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// Template Modal Component
+function TemplateModal({ templates, onClose, onSelectTemplate, onCreateNew }) {
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full my-8 animate-scaleIn">
+        <div className="p-8 max-h-[85vh] overflow-y-auto smooth-scroll">
+          <div className="flex justify-between items-center mb-6 sticky top-0 bg-white pb-4 z-10">
+            <h2 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              Email Templates
+            </h2>
+            <button onClick={onClose} className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+              <X className="w-6 h-6 text-gray-600" />
+            </button>
+          </div>
+
+          <button
+            onClick={onCreateNew}
+            className="w-full py-4 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-xl font-bold mb-6 shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-center gap-2"
+          >
+            <Plus className="w-5 h-5" />
+            Create New Template
+          </button>
+
+          <div className="space-y-4">
+            {templates.map(template => (
+              <div
+                key={template.id}
+                onClick={() => onSelectTemplate(template)}
+                className="p-6 bg-gradient-to-br from-gray-50 to-blue-50 rounded-2xl border border-gray-200 hover:border-blue-300 cursor-pointer transition-all duration-200 hover:shadow-lg transform hover:-translate-y-1"
+              >
+                <h3 className="text-xl font-bold text-gray-800 mb-2">{template.name}</h3>
+                <p className="text-sm font-semibold text-gray-600 mb-2">
+                  <span className="text-blue-600">Subject:</span> {template.subject}
+                </p>
+                <p className="text-sm text-gray-600 line-clamp-2">{template.message}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Create Template Modal Component
+function CreateTemplateModal({ onClose, onSave }) {
+  const [formData, setFormData] = useState({
+    name: '',
+    subject: '',
+    message: ''
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave(formData);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full my-8 animate-scaleIn">
+        <div className="p-8 max-h-[85vh] overflow-y-auto smooth-scroll">
+          <div className="flex justify-between items-center mb-6 sticky top-0 bg-white pb-4 z-10">
+            <h2 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              Create Email Template
+            </h2>
+            <button onClick={onClose} className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+              <X className="w-6 h-6 text-gray-600" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wider">Template Name:</label>
+              <input
+                type="text"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="e.g., Welcome Email"
+                required
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wider">Subject:</label>
+              <input
+                type="text"
+                value={formData.subject}
+                onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                placeholder="Email subject"
+                required
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wider">Message:</label>
+              <textarea
+                value={formData.message}
+                onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                placeholder="Email message content"
+                required
+                rows={6}
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all resize-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-4 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl font-bold text-lg shadow-xl hover:shadow-2xl transform hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-center gap-2"
+            >
+              <CheckCircle className="w-6 h-6" />
+              Save Template
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Email Detail Modal Component
+function EmailDetailModal({ email, onClose }) {
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full animate-scaleIn">
+        <div className="p-8">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              Email Details
+            </h2>
+            <button onClick={onClose} className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+              <X className="w-6 h-6 text-gray-600" />
+            </button>
+          </div>
+
+          <div className="space-y-6">
+            {/* Email Address */}
+            <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl p-6 border border-blue-200">
+              <label className="block text-sm font-bold text-gray-600 uppercase tracking-wider mb-2">Email Address</label>
+              <p className="text-2xl font-bold text-green-600 break-all">{email.email}</p>
+            </div>
+
+            {/* Serial Number */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
+                <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">S.No</label>
+                <p className="text-3xl font-bold text-gray-800">{email.sno}</p>
+              </div>
+
+              {/* Validation Status */}
+              <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
+                <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Validation</label>
+                <div className="flex items-center gap-2">
+                  {email.valid ? (
+                    <>
+                      <CheckCircle className="w-8 h-8 text-green-600" />
+                      <span className="text-lg font-bold text-green-600">Valid</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="w-8 h-8 text-red-600" />
+                      <span className="text-lg font-bold text-red-600">Invalid</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Original Status */}
+            <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
+              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-3">Original Status</label>
+              <StatusBadge status={email.status} />
+            </div>
+
+            {/* Info Box */}
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-gray-700">
+                  This is the <span className="font-bold">original data from CSV</span>. Status updates are shown in the <span className="font-bold text-green-600">"Valid Working Emails"</span> table.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-full mt-6 py-4 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-xl font-bold text-lg shadow-xl hover:shadow-2xl transform hover:-translate-y-0.5 transition-all duration-200"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Alert Container Component
+function AlertContainer({ alerts }) {
+  return (
+    <div className="fixed top-4 right-4 z-50 space-y-3 max-w-md">
+      {alerts.map(alert => (
+        <Alert key={alert.id} type={alert.type} message={alert.message} />
+      ))}
+    </div>
+  );
+}
+
+// Alert Component
+function Alert({ type, message }) {
+  const styles = {
+    success: 'bg-gradient-to-r from-green-500 to-emerald-600',
+    error: 'bg-gradient-to-r from-red-500 to-red-600',
+    warning: 'bg-gradient-to-r from-yellow-500 to-orange-600'
+  };
+
+  const icons = {
+    success: CheckCircle,
+    error: XCircle,
+    warning: AlertCircle
+  };
+
+  const Icon = icons[type];
+
+  return (
+    <div className={`${styles[type]} text-white px-6 py-4 rounded-xl shadow-2xl flex items-center gap-3 animate-slideInRight`}>
+      <Icon className="w-5 h-5 flex-shrink-0" />
+      <p className="font-semibold">{message}</p>
+    </div>
+  );
+}

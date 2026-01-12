@@ -43,15 +43,12 @@ const AllProductsView = ({ isVisible }) => {
 
   // --- Refs ---
   const tableContainerRef = useRef(null);
-  const filteredVendorsRef = useRef([]);
+  // const filteredVendorsRef = useRef([]);
 
   const getAllProductsCount = async () => {
     try {
-      const response = await axios.get(
-        `${base_url}/api/products/count/total`
-      );
-      setTotalProductsCountState(response.data.totalProducts);
-      // Calculate total pages based on total products
+      const response = await axios.get(`${base_url}/api/products/count/total`);
+      setTotalProductsCountState(Number(response.data.totalProducts) || 0);
       setTotalPages(Math.ceil(response.data.totalProducts / itemsPerPage));
     } catch (error) {
       console.error("Error fetching total products count:", error);
@@ -66,23 +63,19 @@ const AllProductsView = ({ isVisible }) => {
     setLoading(true);
     setError("");
     try {
-      // Calculate the offset based on page number
       const offset = (page - 1) * itemsPerPage;
-      
-      // Pass page number and limit to your API
-      // Adjust the API endpoint based on your backend implementation
+
       const response = await axios.get(
-        // `http://localhost:5000/api/products?page=${page}&limit=${itemsPerPage}&offset=${offset}`
-        `${base_url}/api/products?limit=${itemsPerPage}&cursor=${offset}`
+        `${base_url}/api/products/cursor?limit=${itemsPerPage}&cursor=${offset}`
       );
-      
+
       setAllProductdata(response.data.data);
-      
+
       // If your API returns pagination info, use it
-      if (response.data.pagination) {
-        setTotalPages(response.data.pagination.totalPages);
-        setTotalProductsCountState(response.data.pagination.totalItems);
-      }
+      // if (response.data.pagination) {
+      //   setTotalPages(response.data.pagination.totalPages);
+      //   setTotalProductsCountState(response.data.pagination.totalItems);
+      // }
     } catch (error) {
       console.error("Error fetching all products:", error);
       setError("Failed to fetch products. Please try again.");
@@ -105,7 +98,7 @@ const AllProductsView = ({ isVisible }) => {
     setSelectedVendor(vendor);
     setShowDetailsModal(true);
   };
-  
+
   const closeDetailsModal = () => {
     setShowDetailsModal(false);
     setSelectedVendor(null);
@@ -131,7 +124,7 @@ const AllProductsView = ({ isVisible }) => {
   const getPageNumbers = () => {
     const pages = [];
     const maxPagesToShow = 5;
-    
+
     if (totalPages <= maxPagesToShow) {
       for (let i = 1; i <= totalPages; i++) {
         pages.push(i);
@@ -139,23 +132,23 @@ const AllProductsView = ({ isVisible }) => {
     } else {
       if (currentPage <= 3) {
         for (let i = 1; i <= 4; i++) pages.push(i);
-        pages.push('...');
+        pages.push("...");
         pages.push(totalPages);
       } else if (currentPage >= totalPages - 2) {
         pages.push(1);
-        pages.push('...');
+        pages.push("...");
         for (let i = totalPages - 3; i <= totalPages; i++) pages.push(i);
       } else {
         pages.push(1);
-        pages.push('...');
+        pages.push("...");
         pages.push(currentPage - 1);
         pages.push(currentPage);
         pages.push(currentPage + 1);
-        pages.push('...');
+        pages.push("...");
         pages.push(totalPages);
       }
     }
-    
+
     return pages;
   };
 
@@ -269,7 +262,7 @@ const AllProductsView = ({ isVisible }) => {
             </p>
           </div>
         )}
-        
+
         {!loading &&
           allProductdata.length === 0 &&
           !error &&
@@ -365,12 +358,7 @@ const AllProductsView = ({ isVisible }) => {
                       const contactDetail = getFieldValue(
                         vendor,
                         "Potential_Buyer_1_Contact_Details",
-                        "Potential_Buyer_1_Contact_Detail",
-                        "potentialBuyer1ContactDetails",
-                        "potentialBuyer1ContactDetail",
-                        "contactDetails",
-                        "contact_details",
-                        "contact"
+                        "potentialBuyer1ContactDetail"
                       );
                       const emailDetail = getFieldValue(
                         vendor,
@@ -516,14 +504,21 @@ const AllProductsView = ({ isVisible }) => {
                   <p className="text-sm text-gray-700">
                     Showing{" "}
                     <span className="font-medium">
-                      {(currentPage - 1) * itemsPerPage + 1}
+                      {totalProductsCount === 0
+                        ? 0
+                        : (currentPage - 1) * itemsPerPage + 1}
                     </span>{" "}
                     to{" "}
                     <span className="font-medium">
-                      {Math.min(currentPage * itemsPerPage, totalProductsCount)}
+                      {Math.min(
+                        currentPage * itemsPerPage,
+                        totalProductsCount || 0
+                      )}
                     </span>{" "}
                     of{" "}
-                    <span className="font-medium">{totalProductsCount}</span>{" "}
+                    <span className="font-medium">
+                      {totalProductsCount || 0}
+                    </span>{" "}
                     results
                   </p>
                 </div>
@@ -540,9 +535,9 @@ const AllProductsView = ({ isVisible }) => {
                     >
                       <ChevronLeft className="h-5 w-5" />
                     </button>
-                    
-                    {getPageNumbers().map((page, idx) => (
-                      page === '...' ? (
+
+                    {getPageNumbers().map((page, idx) =>
+                      page === "..." ? (
                         <span
                           key={`ellipsis-${idx}`}
                           className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-700"
@@ -563,8 +558,8 @@ const AllProductsView = ({ isVisible }) => {
                           {page}
                         </button>
                       )
-                    ))}
-                    
+                    )}
+
                     <button
                       onClick={() => handlePageChange(currentPage + 1)}
                       disabled={currentPage === totalPages || loading}
