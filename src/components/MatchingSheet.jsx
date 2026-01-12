@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar, Upload, Mail, Send, CheckCircle, XCircle, AlertCircle, Plus, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 
+<<<<<<< HEAD
 // Main App Component
 export default function BulkEmailCRM() {
   // Original CSV data - STATIC (never changes)
@@ -27,6 +28,28 @@ export default function BulkEmailCRM() {
   const [selectedEmailDetail, setSelectedEmailDetail] = useState(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [alerts, setAlerts] = useState([]);
+=======
+export const MatchingSheet = () => {
+  const [matchingData, setMatchingData] = useState([]);
+  const [loadingMatching, setLoadingMatching] = useState(true);
+  const [matchingError, setMatchingError] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedBuyer, setSelectedBuyer] = useState(null);
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [rfqStatus, setRfqStatus] = useState({});
+  const [newEntries, setNewEntries] = useState(new Set());
+  const [vendorResponseModal, setVendorResponseModal] = useState({
+    isOpen: false,
+    data: null,
+    matchData: null,
+  });
+  const [selectedVendors, setSelectedVendors] = useState({});
+  // const [vendorResponses, setVendorResponses] = useState([]);
+  const [vendorDataMap, setVendorDataMap] = useState({});
+  const [loadingVendors, setLoadingVendors] = useState({});
+  const [vendorResponses, setVendorResponses] = useState({});
+  // console.log("🔄 MatchingSheet Rendered", vendorResponses);
+>>>>>>> 9debdfab20f89eba5d63c7613da97783e500942c
 
   const [templates, setTemplates] = useState([
     {
@@ -72,6 +95,7 @@ export default function BulkEmailCRM() {
     const file = event.target.files[0];
     if (!file) return;
 
+<<<<<<< HEAD
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target.result;
@@ -80,6 +104,109 @@ export default function BulkEmailCRM() {
       
       const parsedOriginalData = [];
       const parsedValidEmails = [];
+=======
+  // const fetchVendorResponses = useCallback(async () => {
+  //   try {
+  //     const response = await fetch(API_CONFIG.RFQ_API_URL, {
+  //       method: "GET",
+  //       headers: {
+  //         "Content-Type": "application/json",
+  //         "ngrok-skip-browser-warning": "true",
+  //       },
+  //     });
+      
+
+  //     if (!response.ok) {
+  //       console.warn("⚠️ RFQ API returned non-OK status:", response.status);
+  //       setVendorResponses([]);
+  //       return;
+  //     }
+
+  //     const contentType = response.headers.get("content-type");
+  //     if (!contentType || !contentType.includes("application/json")) {
+  //       console.warn("⚠️ RFQ API did not return JSON, skipping vendor responses");
+  //       setVendorResponses([]);
+  //       return;
+  //     }
+
+  //     const result = await response.json();
+  //     const responsesData = result?.data || [];
+      
+  //     console.log("✅ Fetched Vendor Responses:", responsesData);
+  //     setVendorResponses(responsesData);
+  //   } catch (err) {
+  //     console.warn("⚠️ Could not fetch vendor responses:", err.message);
+  //     setVendorResponses([]);
+  //   }
+  // }, []);
+
+  const fetchVendorResponses = useCallback(async (matchId) => {
+  if (!matchId) {
+    console.warn("⚠️ fetchVendorResponses called without matchId");
+    return;
+  }
+
+  try {
+    const response = await axios.get(
+      `${base_url}/api/rfq/by-match/${matchId}`
+    );
+    // console.log("✅ RFQ API Response:", response);
+
+    if (response?.data?.success) {
+      setVendorResponses(prev => ({
+        ...prev,
+        [matchId]: response.data.data || [],
+      }));
+    } else {
+      setVendorResponses(prev => ({
+        ...prev,
+        [matchId]: [],
+      }));
+    }
+  } catch (error) {
+    console.error(
+      `❌ Failed to fetch RFQ responses for Match ${matchId}:`,
+      error.message
+    );
+
+    setVendorResponses(prev => ({
+      ...prev,
+      [matchId]: [],
+    }));
+  }
+}, []);
+
+  const fetchVendorsForMatch = useCallback(async (matchId, customerData) => {
+    console.log("🔵 fetchVendorsForMatch called with:", { matchId, customerData });
+    
+    if (vendorDataMap[matchId]) {
+      console.log(`✅ Vendors already loaded for Match ID: ${matchId}`);
+      return;
+    }
+
+    setLoadingVendors(prev => ({ ...prev, [matchId]: true }));
+
+    try {
+      const url = API_CONFIG.GET_VENDORS_FOR_MATCH(matchId);
+      console.log(`🔄 Fetching vendors from URL: ${url}`);
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch vendors. Status: ${response.status}`);
+      }
+
+      const result = await response.json();
+      console.log("📦 Full API Response:", result);
+
+      let vendors = [];
+>>>>>>> 9debdfab20f89eba5d63c7613da97783e500942c
       
       for (let i = 1; i < lines.length; i++) {
         if (lines[i].trim()) {
@@ -111,6 +238,7 @@ export default function BulkEmailCRM() {
           }
         }
       }
+<<<<<<< HEAD
       
       // Set original static data
       setOriginalCsvData(parsedOriginalData);
@@ -123,6 +251,215 @@ export default function BulkEmailCRM() {
       setValidEmailsDisplayCount(6);
       
       addAlert('success', `CSV uploaded successfully! Found ${parsedValidEmails.length} valid emails out of ${parsedOriginalData.length} total.`);
+=======
+    } catch (err) {
+      console.error(`❌ Error fetching vendors for Match ID ${matchId}:`, err);
+      setVendorDataMap(prev => ({ ...prev, [matchId]: [] }));
+    } finally {
+      setLoadingVendors(prev => ({ ...prev, [matchId]: false }));
+    }
+  }, [vendorDataMap]);
+
+  const fetchMatchingData = useCallback(async () => {
+    if (!API_CONFIG.MATCHING_API_URL) {
+      setMatchingError("Configuration Error: MATCHING_API_URL not set");
+      setLoadingMatching(false);
+      return;
+    }
+
+    setLoadingMatching(true);
+    setMatchingError("");
+
+    try {
+      const response = await fetch(API_CONFIG.MATCHING_API_URL, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch data: ${response.status}`);
+      }
+
+      const data = await response.json();
+      const newMatchingData = data?.data || data || [];
+
+      // console.log("📊 Fetched matching data:", newMatchingData.length, "requests");
+
+      if (matchingData.length > 0 && newMatchingData.length > matchingData.length) {
+        const newCount = newMatchingData.length - matchingData.length;
+        const newIds = new Set();
+        for (let i = 0; i < newCount; i++) {
+          newIds.add(i);
+        }
+        setNewEntries(newIds);
+        setTimeout(() => setNewEntries(new Set()), 5000);
+      }
+
+      setMatchingData(newMatchingData);
+      setLoadingMatching(false);
+    } catch (err) {
+      console.error("❌ Error fetching matching data:", err);
+      setMatchingError("Failed to load data. Error: " + err.message);
+      setLoadingMatching(false);
+    }
+  }, [matchingData.length]);
+
+  useEffect(() => {
+    fetchMatchingData();
+    // fetchVendorResponses();
+
+    const interval = setInterval(() => {
+      fetchMatchingData();
+      // fetchVendorResponses();
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [fetchMatchingData, fetchVendorResponses]);
+
+  const sendRFQ = async (vendor, rfqKey) => {
+    if (!API_CONFIG.N8N_WEBHOOK_URL) {
+      alert("⚠️ Configuration Error: Webhook URL not configured!");
+      return;
+    }
+
+    const vendorContact = safeValue(vendor.Potential_Buyer_1_Contact_Details);
+    if (vendorContact === "—") {
+      alert("⚠️ Vendor contact number not available!");
+      return;
+    }
+
+    setRfqStatus(prev => ({ ...prev, [rfqKey]: "sending" }));
+
+    try {
+      const response = await fetch(API_CONFIG.N8N_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          matchID: vendor.matchId,
+          customerId: vendor.customerId,
+          customerName: vendor.customerName,
+          customerEmail: vendor.customerEmail,
+          customerWhatsapp: vendor.customerWhatsapp,
+          productType: vendor.productNeeded,
+          quantity: vendor.totalQuantity,
+          vendorItemId: safeValue(vendor.id),
+          vendorContact: vendorContact,
+          vendorEmail: safeValue(vendor.Potential_Buyer_1_Email),
+          vendorName: safeValue(vendor.Potential_Buyer_1),
+          itemDescription: safeValue(vendor.Item_Description),
+          availableQty: safeValue(vendor.Quantity),
+          price: safeValue(vendor.Unit_Price),
+        }),
+      });
+
+      if (response.ok) {
+        setRfqStatus(prev => ({ ...prev, [rfqKey]: "sent" }));
+        alert(`✅ RFQ Sent Successfully!`);
+
+        setTimeout(() => {
+          setRfqStatus(prev => ({ ...prev, [rfqKey]: null }));
+          fetchVendorResponses();
+        }, 3000);
+      } else {
+        throw new Error("Failed to send RFQ");
+      }
+    } catch (error) {
+      console.error("Error sending RFQ:", error);
+      alert("❌ Failed to send RFQ. Please try again.");
+      setRfqStatus(prev => ({ ...prev, [rfqKey]: null }));
+    }
+  };
+
+  const sendAllRFQ = async (vendors) => {
+    if (!Array.isArray(vendors) || vendors.length === 0) {
+      alert("⚠️ No vendors to send RFQ!");
+      return;
+    }
+
+    const confirmMsg = `Send RFQ to ${vendors.length} vendor(s)?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    let successCount = 0;
+    let failCount = 0;
+
+    for (const vendor of vendors) {
+      const vendorContact = safeValue(vendor.Potential_Buyer_1_Contact_Details);
+      const vendorItemId = safeValue(vendor.id);
+
+      if (vendorContact === "—" || vendorItemId === "—") {
+        failCount++;
+        continue;
+      }
+
+      const rfqKey = `${vendor.matchId}-${vendor.id}`;
+      setRfqStatus(prev => ({ ...prev, [rfqKey]: "sending" }));
+
+      try {
+        const response = await fetch(API_CONFIG.N8N_WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            matchID: vendor.matchId,
+            customerId: vendor.customerId,
+            customerName: vendor.customerName,
+            customerEmail: vendor.customerEmail,
+            customerWhatsapp: vendor.customerWhatsapp,
+            productType: vendor.productNeeded,
+            quantity: vendor.totalQuantity,
+            vendorItemId: vendorItemId,
+            vendorContact: vendorContact,
+            vendorEmail: safeValue(vendor.Potential_Buyer_1_Email),
+            vendorName: safeValue(vendor.Potential_Buyer_1),
+            itemDescription: safeValue(vendor.Item_Description),
+            availableQty: safeValue(vendor.Quantity),
+            price: safeValue(vendor.Unit_Price),
+          }),
+        });
+
+        if (response.ok) {
+          successCount++;
+          setRfqStatus(prev => ({ ...prev, [rfqKey]: "sent" }));
+        } else {
+          failCount++;
+          setRfqStatus(prev => ({ ...prev, [rfqKey]: null }));
+        }
+      } catch (error) {
+        console.error("Error sending RFQ:", error);
+        failCount++;
+        setRfqStatus(prev => ({ ...prev, [rfqKey]: null }));
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+
+    alert(`✅ RFQ Sending Complete!\n\n👍 Success: ${successCount}\n👎 Failed: ${failCount}`);
+    setTimeout(() => {
+      setRfqStatus({});
+      fetchVendorResponses();
+    }, 3000);
+  };
+
+  const sendSelectedRFQ = async (vendors) => {
+    await sendAllRFQ(vendors);
+    setSelectedVendors({});
+  };
+
+  const handleViewVendorResponse = useCallback((vendor, vendorResponse) => {
+    const matchData = {
+      vendorName: safeValue(vendor.Potential_Buyer_1),
+      vendorItemId: safeValue(vendor.id),
+      product_req: safeValue(vendor.productNeeded),
+      model: safeValue(vendor.Item_Description),
+      quantity: safeValue(vendor.totalQuantity),
+      vendorContact: safeValue(vendor.Potential_Buyer_1_Contact_Details),
+      matchID: safeValue(vendor.matchId),
+      customerName: safeValue(vendor.customerName),
+      customerEmail: safeValue(vendor.customerEmail),
+      customerWhatsapp: safeValue(vendor.customerWhatsapp),
+>>>>>>> 9debdfab20f89eba5d63c7613da97783e500942c
     };
     reader.readAsText(file);
   };
@@ -136,6 +473,7 @@ export default function BulkEmailCRM() {
     }, 5000);
   };
 
+<<<<<<< HEAD
   // Send emails - Only updates Valid Emails table (dynamic)
   const handleSendEmails = () => {
     if (!selectedDate) {
@@ -171,6 +509,39 @@ export default function BulkEmailCRM() {
       addAlert('success', `Successfully sent ${selectedCount} emails!`);
     }, 1000);
   };
+=======
+  const groupedMatchingData = useMemo(() => {
+    return matchingData.map((request) => {
+      const customerName = safeValue(request.customerName);
+      const customerWhatsapp = safeValue(request.customerNumber);
+      const productNeeded = safeValue(request.product_req) || "N/A";
+      const totalQuantity = safeValue(request.qty);
+      const vendorCount = request.vendorCount || 0;
+      const rfqCount = request.rfqCount || 0;
+
+      return {
+        mainRow: {
+          Match_ID: safeValue(request.matchId),
+          Customer_Name: customerName,
+          Whatsapp_Number: customerWhatsapp,
+          Product_Needed: productNeeded,
+          Qty_Needed: totalQuantity,
+          "RFQ Status": `${rfqCount} / ${vendorCount}`,
+        },
+        customerName: customerName,
+        customerEmail: safeValue(request.customerEmail),
+        customerWhatsapp: customerWhatsapp,
+        customerAddress: safeValue(request.customerAddress),
+        productNeeded: productNeeded,
+        totalQuantity: totalQuantity,
+        createdAt: safeValue(request.createdAt),
+        customerId: safeValue(request.customerId),
+        vendorCount: vendorCount,
+        rfqCount: rfqCount,
+      };
+    });
+  }, [matchingData]);
+>>>>>>> 9debdfab20f89eba5d63c7613da97783e500942c
 
   // Handle email click to show details
   const handleEmailClick = (email) => {
@@ -743,12 +1114,35 @@ function MailSelectorModal({ validEmails, selectedDate, setSelectedDate, selecte
             </button>
           </div>
 
+<<<<<<< HEAD
           {/* Calendar */}
           <CalendarPicker 
             currentMonth={currentMonth}
             setCurrentMonth={setCurrentMonth}
             selectedDate={selectedDate}
             setSelectedDate={setSelectedDate}
+=======
+          <MatchingTable
+            filteredMatching={filteredMatching}
+            matchingPrimaryCols={matchingPrimaryCols}
+            expandedRow={expandedRow}
+            setExpandedRow={setExpandedRow}
+            setSelectedBuyer={setSelectedBuyer}
+            selectedVendors={selectedVendors}
+            setSelectedVendors={setSelectedVendors}
+            sendRFQ={sendRFQ}
+            sendAllRFQ={sendAllRFQ}
+            sendSelectedRFQ={sendSelectedRFQ}
+            rfqStatus={rfqStatus}
+            handleViewVendorResponse={handleViewVendorResponse}
+            newEntries={newEntries}
+            vendorResponses={vendorResponses}
+            loadingVendors={loadingVendors}
+            vendorDataMap={vendorDataMap}
+            fetchVendorsForMatch={fetchVendorsForMatch}
+            groupedMatchingData={groupedMatchingData}
+            fetchVendorResponses={fetchVendorResponses}
+>>>>>>> 9debdfab20f89eba5d63c7613da97783e500942c
           />
 
           {/* Selected Date Display */}
