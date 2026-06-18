@@ -22,7 +22,7 @@ const API_CONFIG = {
 
   // N8N Webhook URLs
   N8N_WEBHOOK_URL:
-    "https://n8n.avertisystems.com/webhook/send-vendor-rfq",
+    "https://n8n.avertisystems.com/webhook-test/send-vendor-rfq",
 
   N8N_CUSTOMER_OFFER_URL:
     "https://n8n.avertisystems.com/webhook/send-customer-offer",
